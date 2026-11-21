@@ -79,6 +79,50 @@
                     </div>
                 </div>
             </div>
+
+            @php
+                $consumedRecords = $batch->materialConsumptions()
+                    ->with(['material.baseUom', 'stockLot', 'recipeStage.stage', 'uom'])
+                    ->where('actual_consumed_qty', '>', 0)
+                    ->orderBy('id')
+                    ->get();
+            @endphp
+            @if($consumedRecords->count() > 0)
+            <div class="card card-sattva mb-4">
+                <div class="card-header bg-white py-3"><h6 class="mb-0 fw-bold">Material Consumption &amp; Lot Traceability</h6></div>
+                <div class="table-responsive">
+                    <table class="table table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Material</th>
+                                <th>Stage</th>
+                                <th>Lot Number</th>
+                                <th class="text-end">Consumed Qty</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($consumedRecords as $mc)
+                            <tr>
+                                <td class="fw-semibold text-dark">{{ $mc->material->name ?? '-' }}</td>
+                                <td>{{ $mc->recipeStage?->stage?->stage_name ?? $mc->recipeStage?->stage?->name ?? '-' }}</td>
+                                <td class="font-monospace text-success fw-bold">{{ $mc->stockLot->lot_number ?? '-' }}</td>
+                                <td class="text-end fw-bold">
+                                    {{ rtrim(rtrim(number_format((float) $mc->actual_consumed_qty, 4, '.', ''), '0'), '.') ?: '0' }}
+                                    {{ $mc->uom?->symbol ?? $mc->material?->baseUom?->symbol ?? '' }}
+                                </td>
+                                <td>
+                                    <span class="badge {{ $mc->status === 'Consumed' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis border border-warning-subtle' }}">
+                                        {{ $mc->status ?? 'Draft' }}
+                                    </span>
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @endif
         </div>
 
         <div class="col-md-4">

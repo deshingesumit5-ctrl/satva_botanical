@@ -326,7 +326,7 @@
 
 @push('scripts')
     <script>
-            document.addEventListener('DOMContentLoaded', fun ction () {
+            document.addEventListener('DOMContentLoaded', function () {
                 const grnCtx = document.getElementById('grnChart');
                 if (grnCtx) {
                     new Chart(grnCtx, {

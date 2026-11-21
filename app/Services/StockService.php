@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\StockLot;
 use App\Models\StockLedger;
 use App\Models\SystemSetting;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -47,10 +48,14 @@ class StockService
                 'status' => 'Active',
             ]);
 
-            // Calculate current total balance in warehouse
-            $currentBalance = StockLot::where('material_id', $lot->material_id)
-                ->where('warehouse_id', $lot->warehouse_id)
-                ->sum('available_qty');
+            // Calculate current total balance in warehouse for this material or product
+            $balanceQuery = StockLot::where('warehouse_id', $lot->warehouse_id);
+            if ($lot->material_id) {
+                $balanceQuery->where('material_id', $lot->material_id);
+            } elseif ($lot->product_id) {
+                $balanceQuery->where('product_id', $lot->product_id);
+            }
+            $currentBalance = $balanceQuery->sum('available_qty');
 
             StockLedger::create([
                 'transaction_date' => now(),
@@ -133,11 +138,89 @@ class StockService
     }
 
     /**
+     * Format quantity cleanly without trailing zeroes.
+     */
+    public function formatQty(float $qty): string
+    {
+        $formatted = number_format($qty, 4, '.', '');
+        return rtrim(rtrim($formatted, '0'), '.') ?: '0';
+    }
+
+    /**
+     * Validate that a stock lot can satisfy a direct consumption / allocation request.
+     */
+    public function validateLotAvailableForConsumption(StockLot $lot, float $qty, ?int $expectedMaterialId = null): void
+    {
+        if ($qty <= 0) {
+            throw new RuntimeException('Allocation quantity must be greater than zero.');
+        }
+
+        if ($expectedMaterialId !== null && (int) $lot->material_id !== $expectedMaterialId) {
+            throw new RuntimeException("Selected lot {$lot->lot_number} does not belong to the required material.");
+        }
+
+        if ($lot->status !== 'Active') {
+            throw new RuntimeException("Lot {$lot->lot_number} is not available (status: {$lot->status}).");
+        }
+
+        if ($lot->qc_status === 'QC Rejected') {
+            throw new RuntimeException("QC-rejected lot {$lot->lot_number} cannot be allocated.");
+        }
+
+        if ($lot->qc_status === 'QC Hold') {
+            throw new RuntimeException("Lot {$lot->lot_number} is currently in QC Hold and cannot be allocated.");
+        }
+
+        if ($lot->expiry_date && Carbon::parse($lot->expiry_date)->lt(Carbon::today())) {
+            throw new RuntimeException("Expired lot {$lot->lot_number} (expired on {$lot->expiry_date->format('d-m-Y')}) cannot be allocated.");
+        }
+
+        if ((float) $lot->available_qty < $qty) {
+            $lot->loadMissing('material.baseUom', 'product.baseUom');
+            $uom = $lot->material?->baseUom ?? $lot->product?->baseUom;
+            $uomLabel = $uom?->symbol ?: ($uom?->uom_code ? strtolower($uom->uom_code) : '');
+            $availStr = $this->formatQty((float) $lot->available_qty);
+            $suffix = $uomLabel !== '' ? " {$uomLabel}" : '';
+            throw new RuntimeException("Insufficient stock. Available quantity: {$availStr}{$suffix}.");
+        }
+    }
+
+    /**
      * Consume stock (from reserved allocation or direct).
      */
-    public function consume(int $stockLotId, float $qty, string $referenceNo, ?int $batchId = null, bool $fromReserved = true): StockLot
-    {
-        return DB::transaction(function () use ($stockLotId, $qty, $referenceNo, $batchId, $fromReserved) {
+    public function consume(
+        int $stockLotId,
+        float $qty,
+        string $referenceNo,
+        ?int $batchId = null,
+        bool $fromReserved = true,
+        ?string $customRemarks = null,
+        ?int $expectedMaterialId = null
+    ): StockLot {
+        return $this->consumeWithLedger(
+            $stockLotId,
+            $qty,
+            $referenceNo,
+            $batchId,
+            $fromReserved,
+            $customRemarks,
+            $expectedMaterialId
+        )['lot'];
+    }
+
+    /**
+     * Consume stock and return both the updated StockLot and the created StockLedger record.
+     */
+    public function consumeWithLedger(
+        int $stockLotId,
+        float $qty,
+        string $referenceNo,
+        ?int $batchId = null,
+        bool $fromReserved = true,
+        ?string $customRemarks = null,
+        ?int $expectedMaterialId = null
+    ): array {
+        return DB::transaction(function () use ($stockLotId, $qty, $referenceNo, $batchId, $fromReserved, $customRemarks, $expectedMaterialId) {
             $lot = StockLot::where('id', $stockLotId)->lockForUpdate()->firstOrFail();
 
             if ($fromReserved) {
@@ -146,9 +229,7 @@ class StockService
                 }
                 $lot->reserved_qty = (float)$lot->reserved_qty - $qty;
             } else {
-                if ((float)$lot->available_qty < $qty) {
-                    throw new RuntimeException("Cannot consume {$qty}. Only {$lot->available_qty} available in lot {$lot->lot_number}.");
-                }
+                $this->validateLotAvailableForConsumption($lot, $qty, $expectedMaterialId);
                 $lot->available_qty = (float)$lot->available_qty - $qty;
             }
 
@@ -162,7 +243,7 @@ class StockService
                 ->where('warehouse_id', $lot->warehouse_id)
                 ->sum('available_qty');
 
-            StockLedger::create([
+            $ledger = StockLedger::create([
                 'transaction_date' => now(),
                 'transaction_number' => $this->docService->generate('Stock Ledger Entry'),
                 'material_id' => $lot->material_id,
@@ -178,11 +259,11 @@ class StockService
                 'reference_type' => 'Batch',
                 'reference_id' => $batchId,
                 'reference_no' => $referenceNo,
-                'remarks' => "Consumed {$qty} in batch {$referenceNo}",
-                'created_by' => Auth::id(),
+                'remarks' => $customRemarks ?? "Consumed {$qty} in batch {$referenceNo}",
+                'created_by' => Auth::id() ?? 1,
             ]);
 
-            return $lot;
+            return ['lot' => $lot, 'ledger' => $ledger];
         });
     }
 

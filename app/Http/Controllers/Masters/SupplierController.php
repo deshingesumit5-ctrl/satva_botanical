@@ -3,15 +3,22 @@
 namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Masters\StoreSupplierRequest;
+use App\Http\Requests\Masters\UpdateSupplierRequest;
+use App\Models\Material;
+use App\Models\Product;
 use App\Models\Supplier;
+use App\Models\SupplierItem;
 use App\Services\AuditService;
+use App\Support\IndianStates;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class SupplierController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Supplier::query();
+        $query = Supplier::with(['items.material', 'items.product']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -20,6 +27,7 @@ class SupplierController extends Controller
                     ->orWhere('contact_person', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
+                    ->orWhere('state', 'like', "%{$search}%")
                     ->orWhere('gstin', 'like', "%{$search}%");
             });
         }
@@ -36,85 +44,73 @@ class SupplierController extends Controller
 
     public function create()
     {
-        return view('masters.suppliers.create');
+        $indianStates = IndianStates::all();
+        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $products = Product::where('status', 'Active')->orderBy('name')->get();
+
+        return view('masters.suppliers.create', compact('indianStates', 'materials', 'products'));
     }
 
-    public function store(Request $request)
+    public function store(StoreSupplierRequest $request)
     {
-        if ($request->has('supplier_code') && !$request->has('code')) {
-            $request->merge(['code' => $request->input('supplier_code')]);
-        }
-        if ($request->has('address_line') && !$request->has('address')) {
-            $request->merge(['address' => $request->input('address_line')]);
-        }
-        if ($request->has('payment_terms_days') && !$request->has('payment_terms')) {
-            $request->merge(['payment_terms' => $request->input('payment_terms_days')]);
-        }
+        $validated = $request->validated();
+        $selectedItems = $validated['products'] ?? [];
+        unset($validated['products']);
 
-        $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:suppliers,code',
-            'name' => 'required|string|max:150',
-            'contact_person' => 'nullable|string|max:100',
-            'mobile' => 'nullable|digits:10',
-            'email' => 'nullable|email|max:100',
-            'address' => 'nullable|string',
-            'gstin' => 'nullable|string|max:15',
-            'pan' => ['nullable', 'string', 'size:10', 'regex:/^[A-Za-z0-9]{10}$/'],
-            'payment_terms' => 'nullable|string|max:100',
-            'bank_details' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
-
-        if (!empty($validated['pan'])) {
-            $validated['pan'] = strtoupper($validated['pan']);
+        if (empty($validated['code'])) {
+            $validated['code'] = $this->generateNextSupplierCode();
         }
+        $validated['opening_balance'] = isset($validated['opening_balance']) && $validated['opening_balance'] !== ''
+            ? round((float) $validated['opening_balance'], 2)
+            : 0.00;
 
-        $supplier = Supplier::create($validated);
-        AuditService::log('masters', $supplier->code, 'create', null, $supplier->toArray(), 'Created supplier');
+        $supplier = DB::transaction(function () use ($validated, $selectedItems) {
+            $supplier = Supplier::create($validated);
+            $this->syncSupplierItems($supplier, $selectedItems);
+            AuditService::log('masters', $supplier->code, 'create', null, $supplier->load('items')->toArray(), 'Created supplier');
+            return $supplier;
+        });
 
         return redirect()->route('masters.suppliers.index')->with('success', "Supplier '{$supplier->name}' created successfully.");
     }
 
     public function show(Supplier $supplier)
     {
-        $supplier->load(['purchaseOrders', 'grns']);
+        $supplier->load(['purchaseOrders', 'grns', 'items.material', 'items.product']);
         return view('masters.suppliers.show', compact('supplier'));
     }
 
     public function edit(Supplier $supplier)
     {
-        return view('masters.suppliers.edit', compact('supplier'));
+        $supplier->load('items');
+        $indianStates = IndianStates::all();
+        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $products = Product::where('status', 'Active')->orderBy('name')->get();
+
+        return view('masters.suppliers.edit', compact('supplier', 'indianStates', 'materials', 'products'));
     }
 
-    public function update(Request $request, Supplier $supplier)
+    public function update(UpdateSupplierRequest $request, Supplier $supplier)
     {
-        if ($request->has('address_line') && !$request->has('address')) {
-            $request->merge(['address' => $request->input('address_line')]);
-        }
-        if ($request->has('payment_terms_days') && !$request->has('payment_terms')) {
-            $request->merge(['payment_terms' => $request->input('payment_terms_days')]);
-        }
+        $validated = $request->validated();
+        $hasProducts = array_key_exists('products', $validated) || $request->boolean('has_supplier_form');
+        $selectedItems = $validated['products'] ?? [];
+        unset($validated['products']);
 
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'contact_person' => 'nullable|string|max:100',
-            'mobile' => 'nullable|digits:10',
-            'email' => 'nullable|email|max:100',
-            'address' => 'nullable|string',
-            'gstin' => 'nullable|string|max:15',
-            'pan' => ['nullable', 'string', 'size:10', 'regex:/^[A-Za-z0-9]{10}$/'],
-            'payment_terms' => 'nullable|string|max:100',
-            'bank_details' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
-
-        if (!empty($validated['pan'])) {
-            $validated['pan'] = strtoupper($validated['pan']);
+        if (array_key_exists('opening_balance', $validated)) {
+            $validated['opening_balance'] = $validated['opening_balance'] !== null && $validated['opening_balance'] !== ''
+                ? round((float) $validated['opening_balance'], 2)
+                : 0.00;
         }
 
-        $old = $supplier->toArray();
-        $supplier->update($validated);
-        AuditService::log('masters', $supplier->code, 'update', $old, $supplier->toArray(), 'Updated supplier');
+        DB::transaction(function () use ($supplier, $validated, $selectedItems, $hasProducts) {
+            $old = $supplier->load('items')->toArray();
+            $supplier->update($validated);
+            if ($hasProducts) {
+                $this->syncSupplierItems($supplier, $selectedItems);
+            }
+            AuditService::log('masters', $supplier->code, 'update', $old, $supplier->fresh('items')->toArray(), 'Updated supplier');
+        });
 
         return redirect()->route('masters.suppliers.index')->with('success', "Supplier '{$supplier->name}' updated successfully.");
     }
@@ -145,5 +141,51 @@ class SupplierController extends Controller
         AuditService::log('masters', $supplier->code, 'status_change', ['status' => $old], ['status' => $supplier->status], 'Toggled supplier status');
 
         return redirect()->back()->with('success', "Supplier '{$supplier->name}' status updated to {$supplier->status}.");
+    }
+
+    /**
+     * Sync supplier_items pivot rows from "material:<id>" and "product:<id>" values.
+     *
+     * @param  array<int, string>  $selectedKeys
+     */
+    protected function syncSupplierItems(Supplier $supplier, array $selectedKeys): void
+    {
+        SupplierItem::where('supplier_id', $supplier->id)->delete();
+
+        $seen = [];
+        foreach ($selectedKeys as $key) {
+            if (!preg_match('/^(material|product):(\d+)$/', (string) $key, $m)) {
+                continue;
+            }
+            $canonical = "{$m[1]}:{$m[2]}";
+            if (isset($seen[$canonical])) {
+                continue;
+            }
+            $seen[$canonical] = true;
+
+            SupplierItem::create([
+                'supplier_id' => $supplier->id,
+                'item_type'   => $m[1],
+                'material_id' => $m[1] === 'material' ? (int) $m[2] : null,
+                'product_id'  => $m[1] === 'product' ? (int) $m[2] : null,
+            ]);
+        }
+    }
+
+    protected function generateNextSupplierCode(): string
+    {
+        $existingCodes = Supplier::withTrashed()
+            ->pluck('code')
+            ->map(fn ($code) => strtoupper((string) $code))
+            ->flip()
+            ->all();
+
+        $number = 1;
+        do {
+            $candidate = 'SUP-' . str_pad((string) $number, 3, '0', STR_PAD_LEFT);
+            $number++;
+        } while (isset($existingCodes[$candidate]));
+
+        return $candidate;
     }
 }

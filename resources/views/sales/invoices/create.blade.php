@@ -75,8 +75,8 @@
                                 <tbody>
                                     @foreach($selectedDispatch->items as $idx => $it)
                                         @php
-                                            $defaultRate = $it->salesOrderItem->rate ?? 500.00;
-                                            $defaultGst = $it->salesOrderItem->gst_rate ?? 18.00;
+                                            $defaultRate = $it->salesOrderItem->rate ?? ($it->product->selling_price > 0 ? $it->product->selling_price : 500.00);
+                                            $defaultGst = $it->salesOrderItem->gst_rate ?? ($it->product->gst_rate ?? 18.00);
                                         @endphp
                                         <tr>
                                             <td>

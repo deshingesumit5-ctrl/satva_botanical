@@ -492,7 +492,8 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/purchase/orders') ||
         path.startsWith('/purchase/grn') ||
         path.startsWith('/sales/orders') ||
-        path.startsWith('/sales/invoices')
+        path.startsWith('/sales/invoices') ||
+        path.startsWith('/masters/products')
     ) {
         return ['modal-xl', 'sattva-modal-xl'];
     }
@@ -504,7 +505,6 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/inventory/transfers') ||
         path.startsWith('/inventory/recovery') ||
         path.startsWith('/inventory/waste') ||
-        path.startsWith('/masters/products') ||
         path.startsWith('/masters/materials') ||
         path.startsWith('/masters/suppliers') ||
         path.startsWith('/masters/customers') ||
@@ -536,7 +536,7 @@ window.resolveModalSizeClasses = function (rawUrl) {
 window.normalizeModalStatusField = function (formEl) {
     if (!formEl) return;
     const statusSelect = formEl.querySelector('select[name="status"]');
-    if (!statusSelect) return;
+    if (!statusSelect || statusSelect.dataset.keepSelect === '1' || formEl.dataset.keepStatusSelect === '1') return;
 
     const options = Array.from(statusSelect.options).map(o => o.value);
     if (options.length === 2 && options.includes('Active') && options.includes('Inactive')) {
@@ -616,6 +616,16 @@ window.renderFormValidationErrors = function (form, errors, generalMessage) {
                 || form.querySelector(`[name^="${fieldKey}["]:not([type="hidden"])`);
 
             if (field) {
+                const pickerToggle = field.closest('.supplier-products-picker')?.querySelector('.supplier-products-toggle');
+                if (pickerToggle) {
+                    pickerToggle.classList.add('is-invalid');
+                    const errDiv = document.createElement('div');
+                    errDiv.className = 'invalid-feedback d-block modal-field-error';
+                    errDiv.textContent = firstMsg;
+                    field.closest('.supplier-products-picker').parentElement.appendChild(errDiv);
+                    return;
+                }
+
                 field.classList.add('is-invalid');
                 const errDiv = document.createElement('div');
                 errDiv.className = 'invalid-feedback d-block modal-field-error';

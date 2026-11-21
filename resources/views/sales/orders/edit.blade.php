@@ -68,7 +68,7 @@
                                                 onchange="syncSoEditRowUom(this)" required>
                                                 <option value="">Select Product</option>
                                                 @foreach($products as $p)
-                                                    <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}" {{ $item->product_id == $p->id ? 'selected' : '' }}>{{ $p->name }}
+                                                    <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}" data-selling-price="{{ $p->selling_price ?? 0 }}" data-gst-rate="{{ $p->gst_rate ?? 0 }}" {{ $item->product_id == $p->id ? 'selected' : '' }}>{{ $p->name }}
                                                         ({{ $p->product_code }})</option>
                                                 @endforeach
                                             </select>
@@ -115,10 +115,20 @@
         window.syncSoEditRowUom = function (selectEl) {
             const opt = selectEl.options[selectEl.selectedIndex];
             const uomId = opt ? opt.getAttribute('data-uom') : '';
+            const sellingPrice = opt ? opt.getAttribute('data-selling-price') : '';
+            const gstRate = opt ? opt.getAttribute('data-gst-rate') : '';
             const row = selectEl.closest('tr');
             const uomSelect = row ? row.querySelector('select[name$="[uom_id]"]') : null;
+            const rateInput = row ? row.querySelector('input[name$="[unit_price]"]') : null;
+            const taxInput = row ? row.querySelector('input[name$="[tax_percent]"]') : null;
             if (uomId && uomSelect) {
                 uomSelect.value = uomId;
+            }
+            if (rateInput && sellingPrice !== null && sellingPrice !== '' && parseFloat(sellingPrice) > 0) {
+                rateInput.value = parseFloat(sellingPrice).toFixed(2);
+            }
+            if (taxInput && gstRate !== null && gstRate !== '') {
+                taxInput.value = parseFloat(gstRate).toFixed(2);
             }
         };
         window.removeSoEditRow = function (btn) {
@@ -136,7 +146,7 @@
                 <select name="items[${idx}][product_id]" class="form-select form-select-sm" onchange="syncSoEditRowUom(this)" required>
                     <option value="">Select Product</option>
                     @foreach($products as $p)
-                        <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}">{{ $p->name }} ({{ $p->product_code }})</option>
+                        <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}" data-selling-price="{{ $p->selling_price ?? 0 }}" data-gst-rate="{{ $p->gst_rate ?? 0 }}">{{ $p->name }} ({{ $p->product_code }})</option>
                     @endforeach
                 </select>
             </td>

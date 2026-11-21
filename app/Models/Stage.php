@@ -8,13 +8,36 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Stage extends Model
 {
     use SoftDeletes;
-    protected $guarded = [];
+
+    protected $fillable = [
+        'stage_code',
+        'stage_name',
+        'code',
+        'name',
+        'category',
+        'description',
+        'default_equipment_id',
+        'default_duration',
+        'duration_uom',
+        'activity_required',
+        'material_input_required',
+        'material_output_required',
+        'qc_available',
+        'allow_multiple_entry',
+        'equipment_mandatory',
+        'input_type',
+        'output_type',
+        'instructions',
+        'status',
+    ];
 
     protected $casts = [
         'activity_required' => 'boolean',
         'material_input_required' => 'boolean',
         'material_output_required' => 'boolean',
         'qc_available' => 'boolean',
+        'allow_multiple_entry' => 'boolean',
+        'equipment_mandatory' => 'boolean',
         'default_duration' => 'integer',
     ];
 
@@ -46,5 +69,13 @@ class Stage extends Model
     public function recipeStages()
     {
         return $this->hasMany(RecipeStage::class);
+    }
+
+    public function parameters()
+    {
+        return $this->belongsToMany(Parameter::class, 'stage_parameters')
+            ->withPivot('sort_order')
+            ->withTimestamps()
+            ->orderBy('stage_parameters.sort_order');
     }
 }

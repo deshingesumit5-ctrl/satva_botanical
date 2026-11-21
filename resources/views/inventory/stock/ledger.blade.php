@@ -58,9 +58,19 @@
                     <tr>
                         <td>{{ $entry->created_at->format('d-m-Y H:i') }}</td>
                         <td><span class="badge bg-light text-dark border">{{ strtoupper($entry->transaction_type) }}</span></td>
-                        <td>{{ $entry->material->name ?? $entry->product->name ?? '-' }}</td>
+                        <td>
+                            {{ $entry->material->name ?? $entry->product->name ?? '-' }}
+                            @if($entry->stockLot)
+                                <small class="text-muted d-block">Lot: {{ $entry->stockLot->lot_number }}</small>
+                            @endif
+                        </td>
                         <td>{{ $entry->warehouse->name ?? '-' }}</td>
-                        <td><code>{{ $entry->reference_number ?? '-' }}</code></td>
+                        <td>
+                            <code>{{ $entry->reference_number ?? '-' }}</code>
+                            @if($entry->remarks)
+                                <small class="text-muted d-block font-sans">{{ $entry->remarks }}</small>
+                            @endif
+                        </td>
                         <td class="text-end text-success fw-bold">{{ $entry->quantity > 0 ? '+'.$entry->quantity : '-' }}</td>
                         <td class="text-end text-danger fw-bold">{{ $entry->quantity < 0 ? $entry->quantity : '-' }}</td>
                         <td class="text-end fw-bold">{{ $entry->balance_after }}</td>

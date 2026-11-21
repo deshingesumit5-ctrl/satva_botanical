@@ -8,10 +8,41 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Supplier extends Model
 {
     use SoftDeletes;
-    protected $guarded = [];
+
+    protected $fillable = [
+        'code',
+        'supplier_code',
+        'name',
+        'contact_person',
+        'mobile',
+        'email',
+        'address',
+        'address_line',
+        'state',
+        'city',
+        'pincode',
+        'landmark',
+        'gstin',
+        'pan',
+        'opening_balance',
+        'remarks',
+        'payment_terms',
+        'payment_terms_days',
+        'bank_details',
+        'bank_name',
+        'account_no',
+        'ifsc_code',
+        'micr_code',
+        'branch_name',
+        'branch_city',
+        'account_type',
+        'supplied_material_categories',
+        'status',
+    ];
 
     protected $casts = [
         'supplied_material_categories' => 'array',
+        'opening_balance' => 'decimal:2',
     ];
 
     public function getSupplierCodeAttribute()
@@ -42,6 +73,11 @@ class Supplier extends Model
     public function setPaymentTermsDaysAttribute($value)
     {
         $this->attributes['payment_terms'] = $value;
+    }
+
+    public function items()
+    {
+        return $this->hasMany(SupplierItem::class);
     }
 
     public function purchaseOrders()

@@ -3,14 +3,30 @@
 namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Masters\StoreProductRequest;
+use App\Http\Requests\Masters\UpdateProductRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\StockLot;
 use App\Models\Uom;
+use App\Models\Warehouse;
 use App\Services\AuditService;
+use App\Services\DocumentNumberService;
+use App\Services\StockService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ProductController extends Controller
 {
+    protected DocumentNumberService $docService;
+    protected StockService $stockService;
+
+    public function __construct(DocumentNumberService $docService, StockService $stockService)
+    {
+        $this->docService = $docService;
+        $this->stockService = $stockService;
+    }
+
     public function index(Request $request)
     {
         $query = Product::with(['category', 'baseUom']);
@@ -19,7 +35,8 @@ class ProductController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('product_code', 'like', "%{$search}%")
-                    ->orWhere('hsn_code', 'like', "%{$search}%");
+                    ->orWhere('hsn_code', 'like', "%{$search}%")
+                    ->orWhere('part_number', 'like', "%{$search}%");
             });
         }
 
@@ -42,79 +59,133 @@ class ProductController extends Controller
     {
         $categories = ProductCategory::where('status', 'Active')->get();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
-        return view('masters.products.create', compact('categories', 'uoms'));
+        $allUoms = Uom::where('status', 'Active')->get();
+        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $materialTypeWarehouseMap = $this->buildMaterialTypeWarehouseMap($warehouses);
+
+        return view('masters.products.create', compact(
+            'categories',
+            'uoms',
+            'allUoms',
+            'warehouses',
+            'materialTypeWarehouseMap'
+        ));
     }
 
-    public function store(Request $request)
+    public function store(StoreProductRequest $request)
     {
-        $validated = $request->validate([
-            'product_code' => 'required|string|max:30|unique:products,product_code',
-            'name' => 'required|string|max:150',
-            'product_category_id' => 'required|exists:product_categories,id',
-            'product_type' => 'nullable|string|max:50',
-            'description' => 'nullable|string',
-            'hsn_code' => 'nullable|string|max:20',
-            'base_uom_id' => 'required|exists:uoms,id',
-            'alternate_uom_id' => 'nullable|exists:uoms,id',
-            'conversion_factor' => 'nullable|numeric|min:0.0001',
-            'batch_tracking' => 'boolean',
-            'shelf_life' => 'nullable|integer|min:1',
-            'manufacturing_date_required' => 'boolean',
-            'expiry_date_required' => 'boolean',
-            'storage_instructions' => 'nullable|string',
-            'qc_required' => 'boolean',
-            'min_stock' => 'nullable|numeric|min:0',
-            'is_saleable' => 'boolean',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        $validated = $request->validated();
+
+        $openingQty = (float) ($validated['opening_quantity'] ?? 0);
+        $openingLotNo = $validated['opening_lot_no'] ?? null;
+        $openingWarehouseId = $validated['opening_warehouse_id'] ?? null;
+        unset($validated['opening_quantity'], $validated['opening_lot_no'], $validated['opening_warehouse_id']);
 
         $validated['batch_tracking'] = $request->boolean('batch_tracking', true);
         $validated['manufacturing_date_required'] = $request->boolean('manufacturing_date_required', true);
         $validated['expiry_date_required'] = $request->boolean('expiry_date_required', true);
         $validated['qc_required'] = $request->boolean('qc_required', true);
         $validated['is_saleable'] = $request->boolean('is_saleable', true);
+        $validated['part_number'] = isset($validated['part_number']) && trim((string) $validated['part_number']) !== ''
+            ? trim((string) $validated['part_number'])
+            : '0';
+        $validated['rack_number'] = isset($validated['rack_number']) && trim((string) $validated['rack_number']) !== ''
+            ? trim((string) $validated['rack_number'])
+            : '0';
+        $validated['min_stock'] = $validated['min_stock'] ?? 0;
 
-        $product = Product::create($validated);
-        AuditService::log('masters', $product->product_code, 'create', null, $product->toArray(), 'Created product');
+        $product = DB::transaction(function () use ($validated, $openingQty, $openingLotNo, $openingWarehouseId) {
+            if (empty($validated['product_code'])) {
+                $validated['product_code'] = $this->generateUniqueSku();
+            }
+
+            $product = Product::create($validated);
+            AuditService::log('masters', $product->product_code, 'create', null, $product->toArray(), 'Created product');
+
+            if ($openingQty > 0) {
+                $warehouseId = $this->resolveOpeningWarehouseId($product->product_type, $openingWarehouseId);
+                $lotNo = !empty($openingLotNo) ? $openingLotNo : $this->generateUniqueLotNumber();
+                $uomCode = $product->baseUom?->uom_code ?? '';
+
+                $stockLot = $this->stockService->inward([
+                    'lot_number'       => $lotNo,
+                    'product_id'       => $product->id,
+                    'warehouse_id'     => $warehouseId,
+                    'quantity'         => $openingQty,
+                    'available_qty'    => $openingQty,
+                    'unit_cost'        => (float) ($product->purchase_price ?? 0),
+                    'qc_status'        => 'Released',
+                    'transaction_type' => 'Opening Stock',
+                    'reference_type'   => 'Product',
+                    'reference_id'     => $product->id,
+                    'reference_no'     => $product->product_code,
+                    'remarks'          => "Opening stock on product creation ({$product->product_code}" . ($uomCode ? ", UOM: {$uomCode}" : '') . ')',
+                ]);
+
+                AuditService::log('inventory', 'opening_stock_entry', $stockLot->lot_number, null, $stockLot->toArray(), "Posted opening stock ({$openingQty}) for product {$product->product_code}");
+            }
+
+            return $product;
+        });
 
         return redirect()->route('masters.products.index')->with('success', "Product '{$product->name}' created successfully.");
     }
 
     public function show(Product $product)
     {
-        $product->load(['category', 'baseUom', 'recipes']);
-        return view('masters.products.show', compact('product'));
+        $product->load(['category', 'baseUom', 'alternateUom', 'recipes', 'stockLots.warehouse']);
+        $currentStock = (float) $product->stockLots->where('status', 'Active')->sum('available_qty');
+        return view('masters.products.show', compact('product', 'currentStock'));
     }
 
     public function edit(Product $product)
     {
         $categories = ProductCategory::where('status', 'Active')->get();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
-        return view('masters.products.edit', compact('product', 'categories', 'uoms'));
+        $allUoms = Uom::where('status', 'Active')->get();
+        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $materialTypeWarehouseMap = $this->buildMaterialTypeWarehouseMap($warehouses);
+        $currentStockQty = (float) StockLot::where('product_id', $product->id)
+            ->where('status', 'Active')
+            ->sum('available_qty');
+        $openingLotNo = StockLot::where('product_id', $product->id)
+            ->orderBy('id')
+            ->value('lot_number');
+
+        return view('masters.products.edit', compact(
+            'product',
+            'categories',
+            'uoms',
+            'allUoms',
+            'warehouses',
+            'materialTypeWarehouseMap',
+            'currentStockQty',
+            'openingLotNo'
+        ));
     }
 
-    public function update(Request $request, Product $product)
+    public function update(UpdateProductRequest $request, Product $product)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:150',
-            'product_category_id' => 'required|exists:product_categories,id',
-            'product_type' => 'nullable|string|max:50',
-            'description' => 'nullable|string',
-            'hsn_code' => 'nullable|string|max:20',
-            'base_uom_id' => 'required|exists:uoms,id',
-            'alternate_uom_id' => 'nullable|exists:uoms,id',
-            'conversion_factor' => 'nullable|numeric|min:0.0001',
-            'shelf_life' => 'nullable|integer|min:1',
-            'storage_instructions' => 'nullable|string',
-            'min_stock' => 'nullable|numeric|min:0',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        $validated = $request->validated();
 
-        $validated['batch_tracking'] = $request->boolean('batch_tracking');
-        $validated['manufacturing_date_required'] = $request->boolean('manufacturing_date_required');
-        $validated['expiry_date_required'] = $request->boolean('expiry_date_required');
-        $validated['qc_required'] = $request->boolean('qc_required');
-        $validated['is_saleable'] = $request->boolean('is_saleable');
+        $validated['batch_tracking'] = $request->has('batch_tracking')
+            ? $request->boolean('batch_tracking')
+            : (bool) $product->batch_tracking;
+        $validated['manufacturing_date_required'] = $request->has('manufacturing_date_required')
+            ? $request->boolean('manufacturing_date_required')
+            : (bool) $product->manufacturing_date_required;
+        $validated['expiry_date_required'] = $request->has('expiry_date_required')
+            ? $request->boolean('expiry_date_required')
+            : (bool) $product->expiry_date_required;
+        $validated['qc_required'] = $request->has('qc_required')
+            ? $request->boolean('qc_required')
+            : (bool) $product->qc_required;
+        $validated['is_saleable'] = $request->has('is_saleable')
+            ? $request->boolean('is_saleable')
+            : (bool) $product->is_saleable;
+        $validated['part_number'] = isset($validated['part_number']) && trim((string) $validated['part_number']) !== ''
+            ? trim((string) $validated['part_number'])
+            : '0';
 
         $old = $product->toArray();
         $product->update($validated);
@@ -149,5 +220,55 @@ class ProductController extends Controller
         AuditService::log('masters', $product->product_code, 'status_change', ['status' => $old], ['status' => $product->status], 'Toggled product status');
 
         return redirect()->back()->with('success', "Product '{$product->name}' status updated to {$product->status}.");
+    }
+
+    /**
+     * Build a map of Material Type => default active Warehouse ID for UI resolution.
+     *
+     * @param  \Illuminate\Support\Collection<int, Warehouse>  $warehouses
+     * @return array<string, int|null>
+     */
+    protected function buildMaterialTypeWarehouseMap($warehouses): array
+    {
+        $map = [];
+        foreach (array_merge(Product::materialTypes(), ['Standard']) as $type) {
+            $whType = Product::resolveWarehouseType($type);
+            $wh = $whType ? $warehouses->firstWhere('type', $whType) : null;
+            $map[$type] = $wh?->id;
+        }
+        return $map;
+    }
+
+    protected function resolveOpeningWarehouseId(?string $materialType, ?int $fallbackWarehouseId): int
+    {
+        $whType = Product::resolveWarehouseType($materialType);
+        if ($whType) {
+            $whId = Warehouse::where('status', 'Active')->where('type', $whType)->value('id');
+            if ($whId) {
+                return (int) $whId;
+            }
+        }
+        if ($fallbackWarehouseId) {
+            return (int) $fallbackWarehouseId;
+        }
+        return (int) Warehouse::where('status', 'Active')->value('id');
+    }
+
+    protected function generateUniqueSku(): string
+    {
+        do {
+            $code = substr($this->docService->generate('SKU'), 0, 30);
+        } while (Product::withTrashed()->where('product_code', $code)->exists());
+
+        return $code;
+    }
+
+    protected function generateUniqueLotNumber(): string
+    {
+        do {
+            $lotNo = $this->docService->generate('LOT');
+        } while (StockLot::where('lot_number', $lotNo)->exists());
+
+        return $lotNo;
     }
 }

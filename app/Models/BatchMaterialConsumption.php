@@ -13,6 +13,7 @@ class BatchMaterialConsumption extends Model
         'actual_consumed_qty' => 'decimal:4',
         'returned_qty' => 'decimal:4',
         'net_consumed_qty' => 'decimal:4',
+        'consumed_at' => 'datetime',
     ];
 
     public function batch()
@@ -23,6 +24,16 @@ class BatchMaterialConsumption extends Model
     public function recipeStage()
     {
         return $this->belongsTo(RecipeStage::class);
+    }
+
+    public function stageExecution()
+    {
+        return $this->belongsTo(BatchStageExecution::class, 'batch_stage_execution_id');
+    }
+
+    public function stockLedger()
+    {
+        return $this->belongsTo(StockLedger::class, 'stock_ledger_id');
     }
 
     public function material()

@@ -50,9 +50,13 @@ class RecipeBuilderController extends Controller
                 return view('recipe.builder.step1', compact('recipe', 'version', 'step', 'products', 'uoms', 'isReadOnly'));
 
             case 2:
-                $stages = Stage::where('status', 'Active')->orderBy('stage_name')->get();
+                $stages = Stage::with(['parameters' => fn ($q) => $q->orderBy('stage_parameters.sort_order')])
+                    ->withCount('parameters')
+                    ->where('status', 'Active')
+                    ->orderBy('stage_name')
+                    ->get();
                 $parameters = Parameter::where('status', 'Active')->orderBy('name')->get();
-                $recipeStages = RecipeStage::with(['stage', 'parameters.parameter'])
+                $recipeStages = RecipeStage::with(['stage.parameters' => fn ($q) => $q->orderBy('stage_parameters.sort_order'), 'parameters.parameter'])
                     ->where('recipe_version_id', $version->id)
                     ->orderBy('sequence_no')
                     ->get();
@@ -159,6 +163,9 @@ class RecipeBuilderController extends Controller
     {
         $version = $recipe->currentVersion;
         if (!$version || in_array($version->status, ['Approved', 'Active'])) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => 'Approved or Active recipe versions cannot be modified.'], 422);
+            }
             return back()->with('error', 'Approved or Active recipe versions cannot be modified.');
         }
 
@@ -183,8 +190,11 @@ class RecipeBuilderController extends Controller
             case 2:
                 // Stage Flow list + Completion Requirements
                 $stageIds = $request->input('stages', []);
+                $recipeStageIds = $request->input('recipe_stage_ids', []);
+                $hasRecipeStageIdColumn = $request->has('recipe_stage_ids');
                 $instructions = $request->input('instructions', []);
                 $qcRequired = $request->input('qc_required', []);
+                $qcMarker = $request->input('qc_required_present', []);
                 $supervisorAuth = $request->input('supervisor_auth_required', []);
                 $minRepetitions = $request->input('min_repetitions', []);
                 $isOptional = $request->input('is_optional', []);
@@ -193,11 +203,38 @@ class RecipeBuilderController extends Controller
                 $acceptanceParams = $request->input('acceptance_parameter_ids', []);
                 $processConditions = $request->input('expected_process_conditions', []);
 
-                DB::transaction(function () use (
+                // Server-side enforcement of Stage Master allow_multiple_entry = false
+                $uniqueStageIds = array_values(array_unique(array_map('intval', $stageIds)));
+                $stageMasters = Stage::with(['parameters' => fn ($q) => $q->orderBy('stage_parameters.sort_order')])
+                    ->whereIn('id', $uniqueStageIds)
+                    ->get()
+                    ->keyBy('id');
+
+                $counts = array_count_values(array_map('intval', $stageIds));
+                foreach ($counts as $sId => $cnt) {
+                    $st = $stageMasters->get($sId);
+                    if ($st && $cnt > 1 && $st->allow_multiple_entry === false) {
+                        $errMsg = "Stage '{$st->stage_name}' has Allow Multiple Entry = No and can be added only once in one recipe flow.";
+                        if ($request->expectsJson()) {
+                            return response()->json([
+                                'success' => false,
+                                'message' => $errMsg,
+                                'errors'  => ['stages' => [$errMsg]],
+                            ], 422);
+                        }
+                        return back()->withInput()->with('error', $errMsg);
+                    }
+                }
+
+                $syncedStages = DB::transaction(function () use (
                     $version,
                     $stageIds,
+                    $recipeStageIds,
+                    $hasRecipeStageIdColumn,
+                    $stageMasters,
                     $instructions,
                     $qcRequired,
+                    $qcMarker,
                     $supervisorAuth,
                     $minRepetitions,
                     $isOptional,
@@ -209,22 +246,48 @@ class RecipeBuilderController extends Controller
                     $occurrences = [];
                     $sequence = 1;
                     $keptIds = [];
+                    $synced = [];
 
                     foreach ($stageIds as $idx => $stageId) {
                         $stageId = (int) $stageId;
+                        if ($stageId <= 0) {
+                            continue;
+                        }
+                        $stageMaster = $stageMasters->get($stageId);
                         $occurrences[$stageId] = ($occurrences[$stageId] ?? 0) + 1;
                         $occNo = $occurrences[$stageId];
 
-                        $recipeStage = RecipeStage::firstOrNew([
-                            'recipe_version_id' => $version->id,
-                            'stage_id'          => $stageId,
-                            'occurrence_no'     => $occNo,
-                        ]);
+                        $existingRsId = !empty($recipeStageIds[$idx]) ? (int) $recipeStageIds[$idx] : null;
+                        if ($existingRsId) {
+                            $recipeStage = RecipeStage::where('recipe_version_id', $version->id)
+                                ->where('id', $existingRsId)
+                                ->first();
+                            if (!$recipeStage) {
+                                $recipeStage = new RecipeStage([
+                                    'recipe_version_id' => $version->id,
+                                    'stage_id'          => $stageId,
+                                ]);
+                            }
+                        } elseif (!$hasRecipeStageIdColumn) {
+                            $recipeStage = RecipeStage::firstOrNew([
+                                'recipe_version_id' => $version->id,
+                                'stage_id'          => $stageId,
+                                'occurrence_no'     => $occNo,
+                            ]);
+                        } else {
+                            $recipeStage = new RecipeStage([
+                                'recipe_version_id' => $version->id,
+                                'stage_id'          => $stageId,
+                            ]);
+                        }
+
+                        $isNewOccurrence = !$recipeStage->exists;
 
                         $minReps = max(1, (int) ($minRepetitions[$idx] ?? $recipeStage->min_repetitions ?? 1));
                         $optFlag = !empty($isOptional[$idx]);
                         $condFlag = !empty($isConditional[$idx]);
 
+                        $recipeStage->occurrence_no = $occNo;
                         $recipeStage->sequence_no = $sequence++;
                         $recipeStage->is_optional = $optFlag;
                         $recipeStage->is_conditional = $condFlag;
@@ -233,7 +296,13 @@ class RecipeBuilderController extends Controller
                         $recipeStage->is_repeatable = $minReps > 1 || $recipeStage->is_repeatable;
                         $recipeStage->min_repetitions = $minReps;
                         $recipeStage->instructions = $instructions[$idx] ?? null;
-                        $recipeStage->qc_required = !empty($qcRequired[$idx]);
+
+                        if ($isNewOccurrence && empty($qcMarker[$idx]) && !array_key_exists($idx, $qcRequired)) {
+                            $recipeStage->qc_required = $stageMaster ? (bool) $stageMaster->qc_available : false;
+                        } else {
+                            $recipeStage->qc_required = !empty($qcRequired[$idx]);
+                        }
+
                         $recipeStage->supervisor_auth_required = !empty($supervisorAuth[$idx]);
 
                         if (array_key_exists($idx, $acceptanceParams)) {
@@ -245,12 +314,53 @@ class RecipeBuilderController extends Controller
 
                         $recipeStage->save();
                         $keptIds[] = $recipeStage->id;
+
+                        // Automatic parameters: copy Stage Master parameters for newly added stage occurrence
+                        if ($isNewOccurrence && $stageMaster && $stageMaster->parameters->isNotEmpty()) {
+                            foreach ($stageMaster->parameters as $pIdx => $masterParam) {
+                                RecipeParameter::create([
+                                    'recipe_stage_id'  => $recipeStage->id,
+                                    'parameter_id'     => $masterParam->id,
+                                    'target_value'     => null,
+                                    'min_value'        => null,
+                                    'max_value'        => null,
+                                    'is_mandatory'     => false,
+                                    'deviation_action' => 'Warning',
+                                    'display_sequence' => $pIdx + 1,
+                                ]);
+                            }
+                        }
+
+                        $synced[] = [
+                            'idx'           => $idx,
+                            'id'            => $recipeStage->id,
+                            'stage_id'      => $recipeStage->stage_id,
+                            'sequence_no'   => $recipeStage->sequence_no,
+                            'occurrence_no' => $recipeStage->occurrence_no,
+                        ];
                     }
 
-                    RecipeStage::where('recipe_version_id', $version->id)
-                        ->whereNotIn('id', $keptIds)
-                        ->delete();
+                    $removedQuery = RecipeStage::where('recipe_version_id', $version->id);
+                    if (!empty($keptIds)) {
+                        $removedQuery->whereNotIn('id', $keptIds);
+                    }
+                    $removedIds = $removedQuery->pluck('id')->all();
+                    if (!empty($removedIds)) {
+                        RecipeParameter::whereIn('recipe_stage_id', $removedIds)->delete();
+                        RecipeStage::whereIn('id', $removedIds)->delete();
+                    }
+
+                    return $synced;
                 });
+
+                if ($request->expectsJson()) {
+                    AuditService::log('recipe', $recipe->recipe_code, "save_builder_step_{$step}", null, null, "Synced builder Step {$step}");
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Stage flow updated.',
+                        'stages'  => $syncedStages,
+                    ]);
+                }
                 break;
 
             case 3:
@@ -292,10 +402,10 @@ class RecipeBuilderController extends Controller
                                 RecipeParameter::create([
                                     'recipe_stage_id' => $stage->id,
                                     'parameter_id' => $p['parameter_id'],
-                                    'target_value' => $p['target_value'] ?? null,
-                                    'min_value' => $p['min_value'] ?? null,
-                                    'max_value' => $p['max_value'] ?? null,
-                                    'is_mandatory' => isset($p['is_mandatory']),
+                                    'target_value' => isset($p['target_value']) && $p['target_value'] !== '' ? $p['target_value'] : null,
+                                    'min_value' => isset($p['min_value']) && $p['min_value'] !== '' ? $p['min_value'] : null,
+                                    'max_value' => isset($p['max_value']) && $p['max_value'] !== '' ? $p['max_value'] : null,
+                                    'is_mandatory' => !empty($p['is_mandatory']),
                                     'deviation_action' => $p['deviation_action'] ?? 'Warning',
                                     'display_sequence' => $seq++,
                                 ]);
@@ -317,7 +427,7 @@ class RecipeBuilderController extends Controller
                             $direction = $m['direction'] ?? 'input';
                             $matId = !empty($m['material_id']) ? $m['material_id'] : null;
                             $prodId = !empty($m['product_id']) ? $m['product_id'] : null;
-                            $stdQty = (float)($m['standard_qty'] ?? 0);
+                            $stdQty = (float) ($m['standard_qty'] ?? 0);
                             $outType = $m['output_type'] ?? ($direction === 'output' ? 'WIP' : null);
 
                             if ($matId || $prodId || !empty($outType) || $stdQty > 0) {

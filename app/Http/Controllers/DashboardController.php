@@ -63,10 +63,10 @@ class DashboardController extends Controller
         // GRN Status counts (aligned with grns.status enum: Draft, Received, Completed, Cancelled)
         $grnQuery = Grn::query();
         if ($fromDate) {
-            $grnQuery->whereDate('grn_date', '>=', $fromDate);
+            $grnQuery->whereDate('receipt_date', '>=', $fromDate);
         }
         if ($toDate) {
-            $grnQuery->whereDate('grn_date', '<=', $toDate);
+            $grnQuery->whereDate('receipt_date', '<=', $toDate);
         }
         $grns = $grnQuery->get();
         $grnStatus = [
@@ -182,6 +182,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-calendar2-check',
                 'color' => 'primary',
                 'route' => route('production.plans.index'),
+                'permissions' => ['production.plans.view'],
             ],
             [
                 'label' => 'Total Batches',
@@ -190,6 +191,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-collection-fill',
                 'color' => 'dark',
                 'route' => route('production.batches.index'),
+                'permissions' => ['production.batches.view'],
             ],
             [
                 'label' => 'Running Batches',
@@ -198,6 +200,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-play-circle-fill',
                 'color' => 'success',
                 'route' => route('production.batches.index', ['status' => 'In Progress']),
+                'permissions' => ['production.batches.view'],
             ],
             [
                 'label' => 'Completed Batches',
@@ -206,6 +209,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-check-circle-fill',
                 'color' => 'success',
                 'route' => route('production.batches.index', ['status' => 'Completed']),
+                'permissions' => ['production.batches.view'],
             ],
             [
                 'label' => 'On-Hold Batches',
@@ -214,6 +218,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-pause-circle-fill',
                 'color' => 'warning',
                 'route' => route('production.batches.index', ['status' => 'On Hold']),
+                'permissions' => ['production.batches.view'],
             ],
             [
                 'label' => 'QC Pending',
@@ -222,6 +227,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-hourglass-split',
                 'color' => 'warning',
                 'route' => route('qc.pending'),
+                'permissions' => ['qc.review.view', 'qc.dashboard.view'],
             ],
             [
                 'label' => 'Rework Required',
@@ -230,6 +236,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-arrow-repeat',
                 'color' => 'info',
                 'route' => route('production.rework.index'),
+                'permissions' => ['production.rework.view'],
             ],
             [
                 'label' => 'Rejected Batches',
@@ -238,6 +245,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-x-octagon-fill',
                 'color' => 'danger',
                 'route' => route('production.batches.index', ['status' => 'Rejected']),
+                'permissions' => ['production.batches.view'],
             ],
             [
                 'label' => 'Total Production Quantity',
@@ -246,6 +254,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-speedometer2',
                 'color' => 'primary',
                 'route' => route('reports.production'),
+                'permissions' => ['reports.production.view', 'production.batches.view'],
             ],
             [
                 'label' => 'Finished Goods Stock',
@@ -254,6 +263,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-box-seam-fill',
                 'color' => 'success',
                 'route' => route('inventory.stock.lots'),
+                'permissions' => ['inventory.stock.view'],
             ],
             [
                 'label' => 'Raw Material Stock',
@@ -262,6 +272,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-boxes',
                 'color' => 'primary',
                 'route' => route('inventory.stock.index'),
+                'permissions' => ['inventory.stock.view'],
             ],
             [
                 'label' => 'WIP Stock',
@@ -270,6 +281,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-layers-half',
                 'color' => 'info',
                 'route' => route('inventory.wip.index'),
+                'permissions' => ['inventory.wip.view'],
             ],
             [
                 'label' => 'Recovered Solvent Stock',
@@ -278,6 +290,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-recycle',
                 'color' => 'success',
                 'route' => route('inventory.recovery.index'),
+                'permissions' => ['inventory.recovery.view'],
             ],
             [
                 'label' => 'Saleable By-product Stock',
@@ -286,6 +299,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-bag-check',
                 'color' => 'info',
                 'route' => route('inventory.waste.index'),
+                'permissions' => ['inventory.waste.view'],
             ],
             [
                 'label' => 'Waste / Spent Quantity',
@@ -294,6 +308,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-trash3',
                 'color' => 'secondary',
                 'route' => route('inventory.waste.index'),
+                'permissions' => ['inventory.waste.view'],
             ],
             [
                 'label' => 'Purchase Pending',
@@ -302,6 +317,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-cart-plus',
                 'color' => 'warning',
                 'route' => route('purchase.orders.index'),
+                'permissions' => ['purchase.orders.view'],
             ],
             [
                 'label' => 'Sales Pending',
@@ -310,6 +326,7 @@ class DashboardController extends Controller
                 'icon' => 'bi-receipt',
                 'color' => 'primary',
                 'route' => route('sales.orders.index'),
+                'permissions' => ['commercial.orders.view'],
             ],
             [
                 'label' => 'Monthly Production Cost',
@@ -318,8 +335,17 @@ class DashboardController extends Controller
                 'icon' => 'bi-currency-rupee',
                 'color' => 'danger',
                 'route' => route('costing.batch-cost.index'),
+                'permissions' => ['costing.batch_cost.view', 'costing.pnl.view'],
             ],
         ];
+
+        $authUser = auth()->user();
+        if ($authUser) {
+            $managementStats = array_values(array_filter(
+                $managementStats,
+                fn (array $stat): bool => $authUser->hasAnyPermission($stat['permissions'])
+            ));
+        }
 
         return response()
             ->view('dashboard.index', compact(

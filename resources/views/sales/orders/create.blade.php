@@ -22,7 +22,8 @@
                                 <option value="">Select Customer</option>
                                 @foreach($customers as $c)
                                     <option value="{{ $c->id }}" {{ old('customer_id') == $c->id ? 'selected' : '' }}>
-                                        {{ $c->name }} ({{ $c->customer_code }})</option>
+                                        {{ $c->name }} ({{ $c->customer_code }})
+                                    </option>
                                 @endforeach
                             </select>
                         </div>
@@ -69,7 +70,9 @@
                                             onchange="syncSoRowUom(this)" required>
                                             <option value="">Select Product</option>
                                             @foreach($products as $p)
-                                                <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}">{{ $p->name }}
+                                                <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}"
+                                                    data-selling-price="{{ $p->selling_price ?? 0 }}"
+                                                    data-gst-rate="{{ $p->gst_rate ?? 0 }}">{{ $p->name }}
                                                     ({{ $p->product_code }})</option>
                                             @endforeach
                                         </select>
@@ -109,10 +112,20 @@
         window.syncSoRowUom = function (selectEl) {
             const opt = selectEl.options[selectEl.selectedIndex];
             const uomId = opt ? opt.getAttribute('data-uom') : '';
+            const sellingPrice = opt ? opt.getAttribute('data-selling-price') : '';
+            const gstRate = opt ? opt.getAttribute('data-gst-rate') : '';
             const row = selectEl.closest('tr');
             const uomSelect = row ? row.querySelector('select[name$="[uom_id]"]') : null;
+            const rateInput = row ? row.querySelector('input[name$="[unit_price]"]') : null;
+            const taxInput = row ? row.querySelector('input[name$="[tax_percent]"]') : null;
             if (uomId && uomSelect) {
                 uomSelect.value = uomId;
+            }
+            if (rateInput && sellingPrice !== null && sellingPrice !== '' && parseFloat(sellingPrice) > 0) {
+                rateInput.value = parseFloat(sellingPrice).toFixed(2);
+            }
+            if (taxInput && gstRate !== null && gstRate !== '') {
+                taxInput.value = parseFloat(gstRate).toFixed(2);
             }
         };
         window.removeSoRow = function (btn) {
@@ -126,26 +139,26 @@
             const idx = window.soIdx++;
             const tr = document.createElement('tr');
             tr.innerHTML = `
-            <td>
-                <select name="items[${idx}][product_id]" class="form-select form-select-sm" onchange="syncSoRowUom(this)" required>
-                    <option value="">Select Product</option>
-                    @foreach($products as $p)
-                        <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}">{{ $p->name }} ({{ $p->product_code }})</option>
-                    @endforeach
-                </select>
-            </td>
-            <td><input type="number" step="0.001" min="0.001" name="items[${idx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
-            <td>
-                <select name="items[${idx}][uom_id]" class="form-select form-select-sm" required>
-                    @foreach($uoms as $u)
-                        <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
-                    @endforeach
-                </select>
-            </td>
-            <td><input type="number" step="0.01" min="0" name="items[${idx}][unit_price]" class="form-control form-control-sm" required placeholder="Rate"></td>
-            <td><input type="number" step="0.01" min="0" max="100" name="items[${idx}][tax_percent]" class="form-control form-control-sm" value="18.00"></td>
-            <td class="text-end"><button type="button" class="btn btn-sm btn-icon btn-outline-danger" onclick="removeSoRow(this)"><i class="bi bi-trash"></i></button></td>
-        `;
+                <td>
+                    <select name="items[${idx}][product_id]" class="form-select form-select-sm" onchange="syncSoRowUom(this)" required>
+                        <option value="">Select Product</option>
+                        @foreach($products as $p)
+                            <option value="{{ $p->id }}" data-uom="{{ $p->base_uom_id }}" data-selling-price="{{ $p->selling_price ?? 0 }}" data-gst-rate="{{ $p->gst_rate ?? 0 }}">{{ $p->name }} ({{ $p->product_code }})</option>
+                        @endforeach
+                    </select>
+                </td>
+                <td><input type="number" step="0.001" min="0.001" name="items[${idx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+                <td>
+                    <select name="items[${idx}][uom_id]" class="form-select form-select-sm" required>
+                        @foreach($uoms as $u)
+                            <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                        @endforeach
+                    </select>
+                </td>
+                <td><input type="number" step="0.01" min="0" name="items[${idx}][unit_price]" class="form-control form-control-sm" required placeholder="Rate"></td>
+                <td><input type="number" step="0.01" min="0" max="100" name="items[${idx}][tax_percent]" class="form-control form-control-sm" value="18.00"></td>
+                <td class="text-end"><button type="button" class="btn btn-sm btn-icon btn-outline-danger" onclick="removeSoRow(this)"><i class="bi bi-trash"></i></button></td>
+            `;
             tbody.appendChild(tr);
         };
     </script>

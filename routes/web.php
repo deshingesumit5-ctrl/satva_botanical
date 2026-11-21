@@ -309,6 +309,7 @@ Route::middleware(['auth', 'permission'])->group(function () {
         // Stage Execution Flow
         Route::get('batches/{batch}/execute', [ProductionExecutionController::class, 'show'])->name('batches.execute');
         Route::get('batches/{batch}/execution', [ProductionExecutionController::class, 'show'])->name('execution.show');
+        Route::get('batches/{batch}/execution/material-lots', [ProductionExecutionController::class, 'materialLots'])->name('execution.material-lots');
         Route::get('batches/{batch}/execution/stage/{stage_execution_id}', [ProductionExecutionController::class, 'show'])->name('execution.stage');
         Route::post('batches/{batch}/execute/stage/{stageExecution}', [ProductionExecutionController::class, 'saveStage'])->name('batches.execute.stage');
         Route::post('batches/{batch}/execute/stage/{stageExecution}/save', [ProductionExecutionController::class, 'saveStage'])->name('execution.save-stage');

@@ -372,7 +372,7 @@ class PermissionService
             if (in_array($routeName, ['production.batches.allocate.save', 'production.batches.save-allocation', 'production.batches.consume', 'production.batches.return-material'])) {
                 return ['production.allocation.add', 'production.allocation.edit', 'production.batches.edit'];
             }
-            if (in_array($routeName, ['production.batches.execute', 'production.execution.show', 'production.execution.stage'])) {
+            if (in_array($routeName, ['production.batches.execute', 'production.execution.show', 'production.execution.stage', 'production.execution.material-lots'])) {
                 return ['production.execution.view', 'production.batches.view'];
             }
             if ($routeName === 'production.execution.authorize-stage') {

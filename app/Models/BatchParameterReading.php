@@ -11,6 +11,7 @@ class BatchParameterReading extends Model
     protected $casts = [
         'is_within_range' => 'boolean',
         'entered_at' => 'datetime',
+        'reading_history' => 'array',
     ];
 
     public function stageExecution()

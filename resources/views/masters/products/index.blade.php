@@ -5,7 +5,7 @@
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h2 class="page-title">Finished Goods & Product Master</h2>
-                <p class="page-subtitle">Botanical extracts, specifications, shelf lives, HSN and batch tracking policies.
+                <p class="page-subtitle">Botanical extracts, specifications, pricing, HSN and batch tracking policies.
                 </p>
             </div>
             <a href="{{ route('masters.products.create') }}" class="btn btn-primary-sattva">
@@ -17,7 +17,7 @@
             <div class="card-sattva-body p-3">
                 <form action="{{ route('masters.products.index') }}" method="GET" class="row g-2 align-items-center">
                     <div class="col-md-5"><input type="text" name="search" value="{{ request('search') }}"
-                            class="form-control" placeholder="Search product name, code, HSN..."></div>
+                            class="form-control" placeholder="Search product name, SKU, HSN, part no..."></div>
                     <div class="col-md-3">
                         <select name="category_id" class="form-select">
                             <option value="">All Categories</option>
@@ -49,12 +49,14 @@
                     <thead class="table-light">
                         <tr>
                             <th width="60">#</th>
-                            <th>Product Code</th>
+                            <th>SKU</th>
                             <th>Product Name</th>
+                            <th>Material Type</th>
                             <th>Category</th>
-                            <th>Base UOM</th>
-                            <th>HSN</th>
-                            <th>Shelf Life</th>
+                            <th>Unit</th>
+                            <th>HSN No</th>
+                            <th>Purchase / Selling</th>
+                            <th>GST</th>
                             <th>Status</th>
                             <th width="140" class="text-end">Actions</th>
                         </tr>
@@ -65,10 +67,15 @@
                                 <td>{{ $products->firstItem() + $idx }}</td>
                                 <td class="fw-bold text-success">{{ $prod->product_code }}</td>
                                 <td class="fw-semibold text-dark">{{ $prod->name }}</td>
+                                <td><span class="badge bg-light text-dark border">{{ $prod->product_type ?? '-' }}</span></td>
                                 <td><span class="badge bg-light text-dark border">{{ $prod->category->name ?? '-' }}</span></td>
                                 <td>{{ $prod->baseUom->symbol ?? '-' }}</td>
                                 <td>{{ $prod->hsn_code ?? '-' }}</td>
-                                <td>{{ $prod->shelf_life ? $prod->shelf_life . ' months' : '-' }}</td>
+                                <td class="small">
+                                    <div>Buy: ₹{{ number_format((float) ($prod->purchase_price ?? 0), 2) }}</div>
+                                    <div class="text-muted">Sell: ₹{{ number_format((float) ($prod->selling_price ?? 0), 2) }}</div>
+                                </td>
+                                <td>{{ (int) ($prod->gst_rate ?? 0) }}%</td>
                                 <td>
                                     <form action="{{ route('masters.products.toggle-status', $prod) }}" method="POST"
                                         class="d-inline">
@@ -92,7 +99,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center py-4 text-muted">No products found.</td>
+                                <td colspan="11" class="text-center py-4 text-muted">No products found.</td>
                             </tr>
                         @endforelse
                     </tbody>

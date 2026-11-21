@@ -182,14 +182,26 @@ class StageRequirementEvaluator
             if ($reqInputCount > 0) {
                 $consumptions = BatchMaterialConsumption::where('batch_id', $execution->batch_id)
                     ->where('recipe_stage_id', $recipeStage->id)
+                    ->where(function ($q) use ($execution) {
+                        $q->where('batch_stage_execution_id', $execution->id)
+                            ->orWhereNull('batch_stage_execution_id');
+                    })
                     ->get();
 
                 $recordedInputs = 0;
                 $missingMaterials = [];
 
                 foreach ($mandatoryInputs as $inp) {
-                    $cons = $consumptions->firstWhere('material_id', $inp->material_id);
-                    if ($cons && (float) $cons->actual_consumed_qty > 0) {
+                    $requiresLot = (bool) ($inp->lot_tracking ?? true) && ($inp->material?->lot_tracking ?? true);
+                    $matRows = $consumptions->where('material_id', $inp->material_id);
+                    $validQtySum = (float) $matRows->filter(function ($row) use ($requiresLot) {
+                        if ((float) $row->actual_consumed_qty <= 0) {
+                            return false;
+                        }
+                        return !$requiresLot || !empty($row->stock_lot_id);
+                    })->sum('actual_consumed_qty');
+
+                    if ($validQtySum > 0) {
                         $recordedInputs++;
                     } else {
                         $missingMaterials[] = $inp->material?->name ?? ("Material #{$inp->material_id}");
@@ -342,8 +354,11 @@ class StageRequirementEvaluator
                 $rangeStr = ($min !== null && $min !== '' ? $min : '*') . '-' . ($max !== null && $max !== '' ? $max : '*');
                 $met = false;
                 $hasActual = $actual !== null && trim((string) $actual) !== '';
+                $skipHistoricalMissing = $isAlreadyCompleted && $execution->parameterReadings->isEmpty();
 
-                if ($hasActual && is_numeric($actual)) {
+                if ($skipHistoricalMissing) {
+                    $met = true;
+                } elseif ($hasActual && is_numeric($actual)) {
                     $val = (float) $actual;
                     $met = true;
                     if ($min !== null && $min !== '' && is_numeric($min) && $val < (float) $min) {
@@ -411,9 +426,10 @@ class StageRequirementEvaluator
 
                 $actual = $reading?->actual_value;
                 $hasActual = $actual !== null && trim((string) $actual) !== '';
-                $valueMet = false;
+                $skipHistoricalMissing = $isAlreadyCompleted && $execution->parameterReadings->isEmpty();
+                $valueMet = $skipHistoricalMissing;
 
-                if ($hasActual) {
+                if (!$skipHistoricalMissing && $hasActual) {
                     if (is_numeric($actual) && is_numeric($targetVal)) {
                         $a = (float) $actual;
                         $t = (float) $targetVal;

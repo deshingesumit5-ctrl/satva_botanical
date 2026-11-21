@@ -5,7 +5,7 @@
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h2 class="page-title">Manufacturing Stage Master</h2>
-                <p class="page-subtitle">Configure generic process stages (Extraction, Distillation, Crystallization, etc.).
+                <p class="page-subtitle">Configure generic process stages, rules and default parameters.
                 </p>
             </div>
             <button type="button" class="btn btn-primary-sattva" data-bs-toggle="modal" data-bs-target="#addStageModal">
@@ -51,11 +51,12 @@
                             <th>Stage Code</th>
                             <th>Stage Name</th>
                             <th>Category</th>
-                            <th>Default Equipment</th>
-                            <th>Std Duration</th>
-                            <th>QC Available</th>
+                            <th>Parameters</th>
+                            <th>QC Req.</th>
+                            <th>Multi Entry</th>
+                            <th>Equip. Mand.</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -65,16 +66,29 @@
                                 <td class="fw-bold text-success">{{ $stage->stage_code }}</td>
                                 <td class="fw-semibold text-dark">{{ $stage->stage_name }}</td>
                                 <td><span class="badge bg-light text-dark border">{{ $stage->category }}</span></td>
-                                <td>{{ $stage->defaultEquipment->name ?? '-' }}</td>
-                                <td>{{ $stage->default_duration ? $stage->default_duration . ' ' . $stage->duration_uom : '-' }}</td>
+                                <td>
+                                    @if($stage->parameters->count() > 0)
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach($stage->parameters->take(3) as $sp)
+                                                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">{{ $sp->name }}</span>
+                                            @endforeach
+                                            @if($stage->parameters->count() > 3)
+                                                <span class="badge bg-light text-muted border">+{{ $stage->parameters->count() - 3 }}</span>
+                                            @endif
+                                        </div>
+                                    @else
+                                        <span class="text-muted small">0</span>
+                                    @endif
+                                </td>
                                 <td>
                                     @if($stage->qc_available)
-                                        <span class="badge bg-warning-subtle text-warning border"><i
-                                                class="bi bi-shield-check me-1"></i>Available</span>
+                                        <span class="badge bg-warning-subtle text-warning border"><i class="bi bi-shield-check me-1"></i>Yes</span>
                                     @else
                                         <span class="text-muted small">No</span>
                                     @endif
                                 </td>
+                                <td><span class="small">{{ ($stage->allow_multiple_entry ?? true) ? 'Yes' : 'No' }}</span></td>
+                                <td><span class="small">{{ ($stage->equipment_mandatory ?? true) ? 'Yes' : 'No' }}</span></td>
                                 <td>
                                     <form action="{{ route('masters.stages.toggle-status', $stage) }}" method="POST"
                                         class="d-inline">
@@ -88,6 +102,8 @@
                                     </form>
                                 </td>
                                 <td class="text-end">
+                                    <a href="{{ route('masters.stages.show', $stage) }}"
+                                        class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
                                     <a href="{{ route('masters.stages.edit', $stage) }}"
                                         class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
                                     <button type="button" class="btn btn-sm btn-icon btn-action-delete"
@@ -98,7 +114,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center py-4 text-muted">No stages found.</td>
+                                <td colspan="10" class="text-center py-4 text-muted">No stages found.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -116,102 +132,18 @@
 
     <div class="modal fade" id="addStageModal" tabindex="-1">
         <div class="modal-dialog modal-lg sattva-modal-lg">
-            <form action="{{ route('masters.stages.store') }}" method="POST" class="modal-content">
+            <form action="{{ route('masters.stages.store') }}" method="POST" class="modal-content" data-keep-status-select="1">
                 @csrf
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold">Add Manufacturing Stage</h5>
+                    <h5 class="modal-title fw-bold">Add Stage</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label required">Stage Name</label>
-                        <input type="text" name="stage_name" class="form-control" required placeholder="e.g. Hydro-Alcoholic Extraction">
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Stage Code</label>
-                            <input type="text" name="stage_code" class="form-control"
-                                placeholder="Auto-generated if blank">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label required">Category</label>
-                            <select name="category" class="form-select" required>
-                                <option value="Processing">Processing</option>
-                                <option value="Treatment">Treatment</option>
-                                <option value="Separation">Separation</option>
-                                <option value="Drying">Drying</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-4">
-                            <label class="form-label">Default Duration</label>
-                            <input type="number" name="default_duration" class="form-control" min="1"
-                                placeholder="e.g. 8">
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label required">Duration UOM</label>
-                            <select name="duration_uom" class="form-select" required>
-                                <option value="Hours">Hours</option>
-                                <option value="Minutes">Minutes</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Status</label>
-                            <select name="status" class="form-select">
-                                <option value="Active">Active</option>
-                                <option value="Inactive">Inactive</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Default Equipment</label>
-                        <select name="default_equipment_id" class="form-select">
-                            <option value="">None / Select Equipment</option>
-                            @foreach($equipments as $eq)
-                                <option value="{{ $eq->id }}">{{ $eq->name }} ({{ $eq->code }})</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Description</label>
-                        <textarea name="description" class="form-control" rows="2"
-                            placeholder="Optional process stage notes..."></textarea>
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-md-6">
-                            <input type="hidden" name="activity_required" value="0">
-                            <div class="form-check form-switch mb-2">
-                                <input class="form-check-input" type="checkbox" name="activity_required" value="1"
-                                    id="actReq" checked>
-                                <label class="form-check-label" for="actReq">Activity Logging Required</label>
-                            </div>
-                            <input type="hidden" name="material_input_required" value="0">
-                            <div class="form-check form-switch mb-2">
-                                <input class="form-check-input" type="checkbox" name="material_input_required" value="1"
-                                    id="matInReq" checked>
-                                <label class="form-check-label" for="matInReq">Material Input Required</label>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <input type="hidden" name="material_output_required" value="0">
-                            <div class="form-check form-switch mb-2">
-                                <input class="form-check-input" type="checkbox" name="material_output_required" value="1"
-                                    id="matOutReq" checked>
-                                <label class="form-check-label" for="matOutReq">Material Output Required</label>
-                            </div>
-                            <input type="hidden" name="qc_available" value="0">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" name="qc_available" value="1"
-                                    id="qcAvail" checked>
-                                <label class="form-check-label" for="qcAvail">QC Inspection Available</label>
-                            </div>
-                        </div>
-                    </div>
+                    @include('masters.stages._form')
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary-sattva">Save Stage</button>
+                    <button type="submit" class="btn btn-primary-sattva">Save</button>
                 </div>
             </form>
         </div>

@@ -45,10 +45,15 @@ class DemoGarciniaSeeder extends Seeder
             [
                 'name' => 'Garcinia Cambogia Extract 60% HCA',
                 'product_category_id' => $category->id,
-                'product_type' => 'Standard',
+                'product_type' => 'Finished Goods',
                 'description' => 'Water soluble fine powder standardized to 60% Hydroxycitric Acid (HCA)',
                 'hsn_code' => '13021919',
                 'base_uom_id' => $kg->id,
+                'purchase_price' => 850.00,
+                'selling_price' => 1500.00,
+                'gst_rate' => 12,
+                'part_number' => '0',
+                'rack_number' => '0',
                 'batch_tracking' => true,
                 'shelf_life' => 730, // 2 years
                 'qc_required' => true,

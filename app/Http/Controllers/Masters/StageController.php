@@ -3,16 +3,20 @@
 namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Masters\StoreStageRequest;
+use App\Http\Requests\Masters\UpdateStageRequest;
 use App\Models\Equipment;
+use App\Models\Parameter;
 use App\Models\Stage;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class StageController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Stage::with('defaultEquipment');
+        $query = Stage::with(['defaultEquipment', 'parameters']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -33,121 +37,55 @@ class StageController extends Controller
         $perPage = (int) $request->input('per_page', 10);
         $stages = $query->latest()->paginate($perPage)->withQueryString();
         $equipments = Equipment::where('status', 'Active')->get();
+        $parameters = Parameter::where('status', 'Active')->orderBy('name')->get();
 
-        return view('masters.stages.index', compact('stages', 'equipments'));
+        return view('masters.stages.index', compact('stages', 'equipments', 'parameters'));
     }
 
-    public function store(Request $request)
+    public function store(StoreStageRequest $request)
     {
-        if ($request->filled('name') && !$request->filled('stage_name')) {
-            $request->merge(['stage_name' => $request->input('name')]);
-        }
-        if ($request->filled('code') && !$request->filled('stage_code')) {
-            $request->merge(['stage_code' => $request->input('code')]);
-        }
-        if ($request->filled('stage_name')) {
-            $request->merge(['stage_name' => trim((string) $request->input('stage_name'))]);
-        }
-        if ($request->filled('stage_code')) {
-            $request->merge(['stage_code' => trim((string) $request->input('stage_code'))]);
-        } else {
-            $request->merge(['stage_code' => $this->generateNextStageCode()]);
-        }
-        if (!$request->filled('category')) {
-            $request->merge(['category' => 'Processing']);
-        }
-        if (!$request->filled('duration_uom')) {
-            $request->merge(['duration_uom' => 'Hours']);
-        }
-        if (!$request->filled('status')) {
-            $request->merge(['status' => 'Active']);
-        }
-        if ($request->filled('standard_duration_hours') && !$request->filled('default_duration')) {
-            $hours = (float) $request->input('standard_duration_hours');
-            if ($hours > 0 && fmod($hours, 1.0) !== 0.0) {
-                $request->merge([
-                    'default_duration' => max(1, (int) round($hours * 60)),
-                    'duration_uom' => 'Minutes',
-                ]);
-            } elseif ($hours > 0) {
-                $request->merge([
-                    'default_duration' => (int) $hours,
-                    'duration_uom' => 'Hours',
-                ]);
-            }
-        }
+        $validated = $request->validated();
+        $parameterIds = $validated['parameter_ids'] ?? [];
+        unset($validated['parameter_ids']);
 
-        $validated = $request->validate([
-            'stage_code' => 'required|string|max:30|unique:stages,stage_code',
-            'stage_name' => 'required|string|max:100',
-            'category' => 'required|in:Processing,Treatment,Separation,Drying',
-            'default_equipment_id' => 'nullable|exists:equipments,id',
-            'default_duration' => 'nullable|integer|min:1',
-            'duration_uom' => 'required|in:Minutes,Hours',
-            'instructions' => 'nullable|string',
-            'description' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        if (empty($validated['stage_code'])) {
+            $validated['stage_code'] = $this->generateNextStageCode();
+        }
 
         $validated['activity_required'] = $request->boolean('activity_required', true);
         $validated['material_input_required'] = $request->boolean('material_input_required', true);
         $validated['material_output_required'] = $request->boolean('material_output_required', true);
         $validated['qc_available'] = $request->boolean('qc_available', true);
+        $validated['allow_multiple_entry'] = $request->boolean('allow_multiple_entry', true);
+        $validated['equipment_mandatory'] = $request->boolean('equipment_mandatory', true);
 
-        $stage = Stage::create($validated);
-        AuditService::log('masters', $stage->stage_code, 'create', null, $stage->toArray(), 'Created stage');
+        $stage = DB::transaction(function () use ($validated, $parameterIds) {
+            $stage = Stage::create($validated);
+            $this->syncStageParameters($stage, $parameterIds);
+            AuditService::log('masters', $stage->stage_code, 'create', null, $stage->load('parameters')->toArray(), 'Created stage');
+            return $stage;
+        });
 
         return redirect()->route('masters.stages.index')->with('success', "Stage '{$stage->stage_name}' created successfully.");
     }
 
     public function edit(Stage $stage)
     {
+        $stage->load('parameters');
         if (request()->wantsJson()) {
             return response()->json($stage);
         }
         $equipments = Equipment::where('status', 'Active')->get();
-        return view('masters.stages.edit', compact('stage', 'equipments'));
+        $parameters = Parameter::where('status', 'Active')->orderBy('name')->get();
+        return view('masters.stages.edit', compact('stage', 'equipments', 'parameters'));
     }
 
-    public function update(Request $request, Stage $stage)
+    public function update(UpdateStageRequest $request, Stage $stage)
     {
-        if ($request->filled('name') && !$request->filled('stage_name')) {
-            $request->merge(['stage_name' => $request->input('name')]);
-        }
-        if ($request->filled('stage_name')) {
-            $request->merge(['stage_name' => trim((string) $request->input('stage_name'))]);
-        }
-        if (!$request->filled('category')) {
-            $request->merge(['category' => $stage->category ?? 'Processing']);
-        }
-        if (!$request->filled('duration_uom')) {
-            $request->merge(['duration_uom' => $stage->duration_uom ?? 'Hours']);
-        }
-        if ($request->filled('standard_duration_hours') && !$request->filled('default_duration')) {
-            $hours = (float) $request->input('standard_duration_hours');
-            if ($hours > 0 && fmod($hours, 1.0) !== 0.0) {
-                $request->merge([
-                    'default_duration' => max(1, (int) round($hours * 60)),
-                    'duration_uom' => 'Minutes',
-                ]);
-            } elseif ($hours > 0) {
-                $request->merge([
-                    'default_duration' => (int) $hours,
-                    'duration_uom' => 'Hours',
-                ]);
-            }
-        }
-
-        $validated = $request->validate([
-            'stage_name' => 'required|string|max:100',
-            'category' => 'required|in:Processing,Treatment,Separation,Drying',
-            'default_equipment_id' => 'nullable|exists:equipments,id',
-            'default_duration' => 'nullable|integer|min:1',
-            'duration_uom' => 'required|in:Minutes,Hours',
-            'instructions' => 'nullable|string',
-            'description' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        $validated = $request->validated();
+        $parameterIds = $validated['parameter_ids'] ?? [];
+        $hasParamMarker = $request->has('has_parameter_ids') || $request->has('parameter_ids');
+        unset($validated['parameter_ids']);
 
         $validated['activity_required'] = $request->has('activity_required')
             ? $request->boolean('activity_required')
@@ -161,10 +99,21 @@ class StageController extends Controller
         $validated['qc_available'] = $request->has('qc_available')
             ? $request->boolean('qc_available')
             : (bool) $stage->qc_available;
+        $validated['allow_multiple_entry'] = $request->has('allow_multiple_entry')
+            ? $request->boolean('allow_multiple_entry')
+            : (bool) ($stage->allow_multiple_entry ?? true);
+        $validated['equipment_mandatory'] = $request->has('equipment_mandatory')
+            ? $request->boolean('equipment_mandatory')
+            : (bool) ($stage->equipment_mandatory ?? true);
 
-        $old = $stage->toArray();
-        $stage->update($validated);
-        AuditService::log('masters', $stage->stage_code, 'update', $old, $stage->toArray(), 'Updated stage');
+        DB::transaction(function () use ($stage, $validated, $parameterIds, $hasParamMarker) {
+            $old = $stage->load('parameters')->toArray();
+            $stage->update($validated);
+            if ($hasParamMarker) {
+                $this->syncStageParameters($stage, $parameterIds);
+            }
+            AuditService::log('masters', $stage->stage_code, 'update', $old, $stage->fresh('parameters')->toArray(), 'Updated stage');
+        });
 
         return redirect()->route('masters.stages.index')->with('success', "Stage '{$stage->stage_name}' updated successfully.");
     }
@@ -199,12 +148,32 @@ class StageController extends Controller
 
     public function create()
     {
-        return redirect()->back();
+        return redirect()->route('masters.stages.index');
     }
 
-    public function show($id = null)
+    public function show(Stage $stage)
     {
-        return redirect()->back();
+        $stage->load(['defaultEquipment', 'parameters']);
+        return view('masters.stages.show', compact('stage'));
+    }
+
+    /**
+     * Sync selected Stage Master parameters with sort_order.
+     * Note: Never propagates changes to existing recipes or running batches.
+     *
+     * @param  array<int, int|string>  $parameterIds
+     */
+    protected function syncStageParameters(Stage $stage, array $parameterIds): void
+    {
+        $syncPayload = [];
+        $order = 1;
+        foreach ($parameterIds as $paramId) {
+            $id = (int) $paramId;
+            if ($id > 0 && !isset($syncPayload[$id])) {
+                $syncPayload[$id] = ['sort_order' => $order++];
+            }
+        }
+        $stage->parameters()->sync($syncPayload);
     }
 
     /**

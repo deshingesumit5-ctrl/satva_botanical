@@ -18,6 +18,7 @@ class BatchStageExecution extends Model
         'actual_hold_time_minutes' => 'integer',
         'operator_count' => 'integer',
         'completed_at' => 'datetime',
+        'inventory_deducted_at' => 'datetime',
         'supervisor_authorized_at' => 'datetime',
     ];
 
@@ -76,9 +77,25 @@ class BatchStageExecution extends Model
         return $this->parameterReadings ?? collect();
     }
 
+    public function stageConsumptions()
+    {
+        return $this->hasMany(BatchMaterialConsumption::class, 'batch_stage_execution_id');
+    }
+
     public function getConsumptionsAttribute()
     {
-        return $this->batch ? $this->batch->consumptions()->with(['material', 'uom'])->where('recipe_stage_id', $this->recipe_stage_id)->get() : collect();
+        if (!$this->batch) {
+            return collect();
+        }
+
+        return $this->batch->consumptions()
+            ->with(['material.baseUom', 'stockLot.warehouse', 'uom'])
+            ->where('recipe_stage_id', $this->recipe_stage_id)
+            ->where(function ($q) {
+                $q->where('batch_stage_execution_id', $this->id)
+                    ->orWhereNull('batch_stage_execution_id');
+            })
+            ->get();
     }
 
     public function getLineClearanceByAttribute()

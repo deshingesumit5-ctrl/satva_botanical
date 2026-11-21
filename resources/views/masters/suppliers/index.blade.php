@@ -17,7 +17,7 @@
             <div class="card-sattva-body p-3">
                 <form action="{{ route('masters.suppliers.index') }}" method="GET" class="row g-2 align-items-center">
                     <div class="col-md-6"><input type="text" name="search" value="{{ request('search') }}"
-                            class="form-control" placeholder="Search supplier name, code, GSTIN, city..."></div>
+                            class="form-control" placeholder="Search company name, code, GSTIN, state..."></div>
                     <div class="col-md-3">
                         <select name="status" class="form-select">
                             <option value="">All Status</option>
@@ -41,11 +41,13 @@
                         <tr>
                             <th width="60">#</th>
                             <th>Supplier Code</th>
-                            <th>Supplier Name</th>
-                            <th>Contact Person</th>
-                            <th>Mobile / Email</th>
+                            <th>Company Name</th>
+                            <th>Name</th>
+                            <th>Mobile No.</th>
+                            <th>State</th>
+                            <th>Products</th>
                             <th>GSTIN</th>
-                            <th>City / State</th>
+                            <th>Opening Balance</th>
                             <th>Status</th>
                             <th width="140" class="text-end">Actions</th>
                         </tr>
@@ -59,10 +61,20 @@
                                 <td>{{ $sup->contact_person ?? '-' }}</td>
                                 <td>
                                     <div>{{ $sup->mobile ?? '-' }}</div>
-                                    <small class="text-muted">{{ $sup->email }}</small>
+                                    @if($sup->email)<small class="text-muted">{{ $sup->email }}</small>@endif
+                                </td>
+                                <td>{{ \App\Support\IndianStates::labelFor($sup->state) }}</td>
+                                <td>
+                                    @if($sup->items->count() > 0)
+                                        <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                                            {{ $sup->items->count() }} item{{ $sup->items->count() === 1 ? '' : 's' }}
+                                        </span>
+                                    @else
+                                        <span class="text-muted small">-</span>
+                                    @endif
                                 </td>
                                 <td><code>{{ $sup->gstin ?? '-' }}</code></td>
-                                <td>{{ $sup->city ?? '-' }}, {{ $sup->state ?? '-' }}</td>
+                                <td>₹{{ number_format((float) ($sup->opening_balance ?? 0), 2) }}</td>
                                 <td>
                                     <form action="{{ route('masters.suppliers.toggle-status', $sup) }}" method="POST"
                                         class="d-inline">
@@ -86,7 +98,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center py-4 text-muted">No suppliers found.</td>
+                                <td colspan="11" class="text-center py-4 text-muted">No suppliers found.</td>
                             </tr>
                         @endforelse
                     </tbody>
