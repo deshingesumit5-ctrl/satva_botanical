@@ -39,13 +39,13 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Ref Batch Size</label>
-                        <input type="number" step="0.01" name="reference_batch_size" class="form-control" value="{{ old('reference_batch_size', $version->reference_batch_size) }}" {{ $isReadOnly ? 'disabled' : 'required' }}>
+                        <input type="number" step="0.01" name="reference_batch_size" id="step1RefBatchSize" data-uom-qty class="form-control" value="{{ old('reference_batch_size', $version->reference_batch_size) }}" {{ $isReadOnly ? 'disabled' : 'required' }}>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Batch Unit</label>
-                        <select name="batch_uom_id" class="form-select" {{ $isReadOnly ? 'disabled' : 'required' }}>
+                        <select name="batch_uom_id" class="form-select uom-select" data-uom-step-target="#step1RefBatchSize" {{ $isReadOnly ? 'disabled' : 'required' }}>
                             @foreach($uoms as $u)
-                                <option value="{{ $u->id }}" {{ $version->batch_uom_id == $u->id ? 'selected' : '' }}>{{ $u->name }} ({{ $u->symbol }})</option>
+                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}" {{ $version->batch_uom_id == $u->id ? 'selected' : '' }}>{{ $u->display_label }}</option>
                             @endforeach
                         </select>
                     </div>

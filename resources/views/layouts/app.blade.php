@@ -36,7 +36,7 @@
         $canScreenExport  = !$currentScreenKey || !$authUser || $authUser->hasPermission("{$currentScreenKey}.export");
 
         $masterCompanyPerms = ['masters.plants.view', 'masters.departments.view', 'masters.warehouses.view', 'masters.locations.view'];
-        $masterItemPerms    = ['masters.uoms.view', 'masters.categories.view', 'masters.products.view', 'masters.materials.view', 'masters.suppliers.view', 'masters.customers.view'];
+        $masterItemPerms    = ['masters.uoms.view', 'masters.categories.view', 'masters.material_categories.view', 'masters.products.view', 'masters.materials.view', 'masters.suppliers.view', 'masters.customers.view', 'masters.states.view'];
         $masterProcPerms    = ['masters.stages.view', 'masters.activities.view', 'masters.parameters.view', 'masters.equipments.view', 'masters.qc_tests.view'];
         $allMasterPerms     = array_merge($masterCompanyPerms, $masterItemPerms, $masterProcPerms);
 
@@ -158,6 +158,9 @@
                                     @if($authUser->hasPermission('masters.categories.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.categories.index') }}"><i class="bi bi-tags me-2"></i>Product Categories</a></li>
                                     @endif
+                                    @if($authUser->hasPermission('masters.material_categories.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.material-categories.index') }}"><i class="bi bi-diagram-3 me-2"></i>Material Category Master</a></li>
+                                    @endif
                                     @if($authUser->hasPermission('masters.products.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.products.index') }}"><i class="bi bi-box-seam me-2"></i>Product Master</a></li>
                                     @endif
@@ -169,6 +172,9 @@
                                     @endif
                                     @if($authUser->hasPermission('masters.customers.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.customers.index') }}"><i class="bi bi-people me-2"></i>Customer Master</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.states.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.states.index') }}"><i class="bi bi-map me-2"></i>State Master</a></li>
                                     @endif
                                 @endif
 
@@ -600,6 +606,9 @@
                                 @if($authUser->hasPermission('masters.categories.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.categories.index') }}">Product Categories</a>
                                 @endif
+                                @if($authUser->hasPermission('masters.material_categories.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.material-categories.index') }}">Material Category Master</a>
+                                @endif
                                 @if($authUser->hasPermission('masters.products.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.products.index') }}">Product Master</a>
                                 @endif
@@ -611,6 +620,9 @@
                                 @endif
                                 @if($authUser->hasPermission('masters.customers.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.customers.index') }}">Customer Master</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.states.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.states.index') }}">State Master</a>
                                 @endif
                                 @if($authUser->hasPermission('masters.stages.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.stages.index') }}">Stage Master</a>

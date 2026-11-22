@@ -39,7 +39,7 @@ class BatchCost extends Model
 
         $consumptions = $batch->relationLoaded('consumptions')
             ? $batch->consumptions
-            : $batch->consumptions()->with(['material', 'stockLot'])->get();
+            : $batch->consumptions()->with(['material.category', 'stockLot'])->get();
 
         if ($consumptions->isEmpty()) {
             return 0.0;
@@ -49,7 +49,8 @@ class BatchCost extends Model
         $solventCost = 0.0;
 
         foreach ($consumptions as $c) {
-            if ($c->material && $c->material->material_category === 'Solvent') {
+            $cat = $c->material?->category;
+            if ($cat && $cat->production_consumption_applicable && $cat->production_output_applicable) {
                 $unitCost = $c->stockLot ? $stockService->getLotValuationCost($c->stockLot->id) : 0.0;
                 $netQty = (float)$c->net_consumed_qty > 0
                     ? (float)$c->net_consumed_qty

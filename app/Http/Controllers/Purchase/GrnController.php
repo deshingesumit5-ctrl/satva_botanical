@@ -80,7 +80,7 @@ class GrnController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'supplier_id' => 'nullable|exists:suppliers,id',
             'plant_id' => 'nullable|exists:plants,id',
             'warehouse_id' => 'required|exists:warehouses,id',
@@ -106,6 +106,12 @@ class GrnController extends Controller
             'items.*.purchase_order_item_id' => 'nullable|exists:purchase_order_items,id',
             'items.*.po_item_id' => 'nullable|exists:purchase_order_items,id',
         ]);
+        $validator->after(function ($v) use ($request) {
+            $items = (array) $request->input('items', []);
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'received_qty', 'uom_id');
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'received_quantity', 'uom_id');
+        });
+        $validated = $validator->validate();
 
         $grnNumber = $this->docService->generate('GRN');
 
@@ -146,8 +152,10 @@ class GrnController extends Controller
                     continue;
                 }
 
-                $material = Material::findOrFail($item['material_id']);
-                $requiresQc = (bool) $material->qc_required;
+                $material = Material::with('category')->findOrFail($item['material_id']);
+                $eligibility = app(\App\Services\EligibilityService::class);
+                $isInventory = $eligibility->isInventoryItem($material);
+                $requiresQc = $eligibility->qcRequiredForMaterial($material);
                 if ($requiresQc) {
                     $hasQcPending = true;
                 }
@@ -155,7 +163,7 @@ class GrnController extends Controller
                 $qcStatus = $requiresQc ? 'QC Hold' : 'QC Approved';
                 $availableQty = $requiresQc ? 0 : $receivedQty;
 
-                $lotNumber = $this->docService->generate('LOT');
+                $lotNumber = $isInventory ? $this->docService->generate('LOT') : ('NON-INV-' . date('YmdHis') . '-' . $material->id);
                 $poItemId = $item['purchase_order_item_id'] ?? $item['po_item_id'] ?? null;
                 $poItem = $poItemId ? PurchaseOrderItem::find($poItemId) : null;
                 $unitCost = (float) ($item['unit_cost'] ?? $poItem?->rate ?? $material->standard_cost ?? 0);
@@ -180,27 +188,29 @@ class GrnController extends Controller
                     'remarks' => $vendorLot,
                 ]);
 
-                // Create Stock Lot & Ledger Entry
-                $this->stockService->inward([
-                    'lot_number' => $lotNumber,
-                    'material_id' => $material->id,
-                    'warehouse_id' => $validated['warehouse_id'],
-                    'storage_location_id' => $item['storage_location_id'] ?? null,
-                    'supplier_id' => $supplierId,
-                    'grn_id' => $grnRecord->id,
-                    'grn_item_id' => $grnItem->id,
-                    'quantity' => $receivedQty,
-                    'available_qty' => $availableQty,
-                    'unit_cost' => $unitCost,
-                    'qc_status' => $qcStatus,
-                    'mfg_date' => $item['mfg_date'] ?? null,
-                    'expiry_date' => $item['expiry_date'] ?? null,
-                    'transaction_type' => 'GRN Inward',
-                    'reference_type' => 'GRN',
-                    'reference_id' => $grnRecord->id,
-                    'reference_no' => $grnRecord->grn_number,
-                    'remarks' => "GRN: {$grnRecord->grn_number}",
-                ]);
+                // Non-inventory materials (inventory_applicable = false) do not post stock lots or ledger entries.
+                if ($isInventory) {
+                    $this->stockService->inward([
+                        'lot_number' => $lotNumber,
+                        'material_id' => $material->id,
+                        'warehouse_id' => $validated['warehouse_id'],
+                        'storage_location_id' => $item['storage_location_id'] ?? null,
+                        'supplier_id' => $supplierId,
+                        'grn_id' => $grnRecord->id,
+                        'grn_item_id' => $grnItem->id,
+                        'quantity' => $receivedQty,
+                        'available_qty' => $availableQty,
+                        'unit_cost' => $unitCost,
+                        'qc_status' => $qcStatus,
+                        'mfg_date' => $item['mfg_date'] ?? null,
+                        'expiry_date' => $item['expiry_date'] ?? null,
+                        'transaction_type' => 'GRN Inward',
+                        'reference_type' => 'GRN',
+                        'reference_id' => $grnRecord->id,
+                        'reference_no' => $grnRecord->grn_number,
+                        'remarks' => "GRN: {$grnRecord->grn_number}",
+                    ]);
+                }
 
                 // Update PO Item received qty if linked
                 if ($poItem) {

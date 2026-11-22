@@ -4,14 +4,19 @@ namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Models\StateMaster;
 use App\Services\AuditService;
+use App\Services\GstRegistrationManager;
+use App\Services\GstinValidator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class CustomerController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Customer::query();
+        $query = Customer::with(['stateMaster', 'defaultGstRegistration']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -20,7 +25,10 @@ class CustomerController extends Controller
                   ->orWhere('contact_person', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('mobile', 'like', "%{$search}%")
-                  ->orWhere('gstin', 'like', "%{$search}%");
+                  ->orWhere('state', 'like', "%{$search}%")
+                  ->orWhere('gstin', 'like', "%{$search}%")
+                  ->orWhereHas('stateMaster', fn ($sq) => $sq->where('state_name', 'like', "%{$search}%")->orWhere('gst_state_code', 'like', "%{$search}%"))
+                  ->orWhereHas('gstRegistrations', fn ($gq) => $gq->where('gstin', 'like', "%{$search}%"));
             });
         }
 
@@ -36,7 +44,8 @@ class CustomerController extends Controller
 
     public function create()
     {
-        return view('masters.customers.create');
+        $states = StateMaster::dropdownOptions(null, true);
+        return view('masters.customers.create', compact('states'));
     }
 
     public function store(Request $request)
@@ -44,8 +53,17 @@ class CustomerController extends Controller
         if ($request->has('customer_code') && !$request->has('code')) {
             $request->merge(['code' => $request->input('customer_code')]);
         }
+        if (!$request->filled('state_id') && $request->filled('state')) {
+            $resolved = GstRegistrationManager::resolveStateId(null, $request->input('state'));
+            if ($resolved) {
+                $request->merge(['state_id' => $resolved]);
+            }
+        }
+        if ($request->filled('gstin')) {
+            $request->merge(['gstin' => strtoupper(trim((string) $request->input('gstin')))]);
+        }
 
-        $validated = $request->validate([
+        $validator = Validator::make($request->all(), [
             'code' => 'required|string|max:30|unique:customers,code',
             'name' => 'required|string|max:150',
             'contact_person' => 'nullable|string|max:100',
@@ -53,57 +71,149 @@ class CustomerController extends Controller
             'email' => 'nullable|email|max:100',
             'billing_address' => 'nullable|string',
             'shipping_address' => 'nullable|string',
-            'gstin' => 'nullable|string|max:15',
+            'city' => 'nullable|string|max:100',
+            'state' => 'nullable|string|max:100',
+            'state_id' => 'nullable|exists:state_master,id',
+            'gstin' => ['nullable', 'string', 'size:15', 'regex:' . GstinValidator::GSTIN_REGEX],
+            'gst_registered' => 'nullable|boolean',
+            'gst_registrations' => 'nullable|array',
+            'gst_registrations.*.gstin' => 'nullable|string|max:15',
+            'gst_registrations.*.state_id' => 'nullable|exists:state_master,id',
+            'gst_registrations.*.registration_address' => 'nullable|string|max:500',
+            'gst_registrations.*.effective_date' => 'nullable|date',
+            'gst_registrations.*.status' => 'nullable|in:Active,Inactive',
+            'gst_registrations.*.is_default' => 'nullable',
             'pan' => ['nullable', 'string', 'size:10', 'regex:/^[A-Za-z0-9]{10}$/'],
             'payment_terms' => 'nullable|string|max:100',
+            'payment_terms_days' => 'nullable|integer|min:0',
             'credit_limit' => 'nullable|numeric|min:0',
             'status' => 'required|in:Active,Inactive',
         ]);
 
+        $validator->after(function ($v) use ($request) {
+            if ($request->boolean('gst_registered') && $request->has('gst_registrations')) {
+                GstinValidator::validateRegistrationRows($v, (array) $request->input('gst_registrations', []), 'gst_registrations');
+            }
+        });
+
+        $validated = $validator->validate();
+
+        $regRows = $request->has('gst_registrations') ? (array) $request->input('gst_registrations', []) : null;
+        $gstRegistered = $request->has('gst_registered') ? $request->boolean('gst_registered') : !empty($validated['gstin']);
+        $legacyGstin = $validated['gstin'] ?? null;
+        unset($validated['gst_registrations']);
+
+        if (!empty($validated['state_id']) && empty($validated['state'])) {
+            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        }
+        $validated['gst_registered'] = $gstRegistered;
         if (!empty($validated['pan'])) {
             $validated['pan'] = strtoupper($validated['pan']);
         }
 
-        $customer = Customer::create($validated);
-        AuditService::log('masters', $customer->code, 'create', null, $customer->toArray(), 'Created customer');
+        $customer = DB::transaction(function () use ($validated, $regRows, $gstRegistered, $legacyGstin) {
+            $customer = Customer::create($validated);
+            GstRegistrationManager::sync(
+                $customer,
+                'gstRegistrations',
+                $regRows,
+                $gstRegistered,
+                $legacyGstin,
+                $customer->state_id,
+                $customer->billing_address
+            );
+            AuditService::log('masters', $customer->code, 'create', null, $customer->load('gstRegistrations')->toArray(), 'Created customer');
+            return $customer;
+        });
 
         return redirect()->route('masters.customers.index')->with('success', "Customer '{$customer->name}' created successfully.");
     }
 
     public function show(Customer $customer)
     {
-        $customer->load(['salesOrders']);
+        $customer->load(['stateMaster', 'gstRegistrations.state', 'salesOrders']);
         return view('masters.customers.show', compact('customer'));
     }
 
     public function edit(Customer $customer)
     {
-        return view('masters.customers.edit', compact('customer'));
+        $customer->load(['stateMaster', 'gstRegistrations.state']);
+        $states = StateMaster::dropdownOptions($customer->state_id, true);
+        return view('masters.customers.edit', compact('customer', 'states'));
     }
 
     public function update(Request $request, Customer $customer)
     {
-        $validated = $request->validate([
+        if (!$request->filled('state_id') && $request->filled('state')) {
+            $resolved = GstRegistrationManager::resolveStateId(null, $request->input('state'));
+            if ($resolved) {
+                $request->merge(['state_id' => $resolved]);
+            }
+        }
+        if ($request->filled('gstin')) {
+            $request->merge(['gstin' => strtoupper(trim((string) $request->input('gstin')))]);
+        }
+
+        $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:150',
             'contact_person' => 'nullable|string|max:100',
             'mobile' => 'nullable|digits:10',
             'email' => 'nullable|email|max:100',
             'billing_address' => 'nullable|string',
             'shipping_address' => 'nullable|string',
-            'gstin' => 'nullable|string|max:15',
+            'city' => 'nullable|string|max:100',
+            'state' => 'nullable|string|max:100',
+            'state_id' => 'nullable|exists:state_master,id',
+            'gstin' => ['nullable', 'string', 'size:15', 'regex:' . GstinValidator::GSTIN_REGEX],
+            'gst_registered' => 'nullable|boolean',
+            'gst_registrations' => 'nullable|array',
+            'gst_registrations.*.gstin' => 'nullable|string|max:15',
+            'gst_registrations.*.state_id' => 'nullable|exists:state_master,id',
+            'gst_registrations.*.registration_address' => 'nullable|string|max:500',
+            'gst_registrations.*.effective_date' => 'nullable|date',
+            'gst_registrations.*.status' => 'nullable|in:Active,Inactive',
+            'gst_registrations.*.is_default' => 'nullable',
             'pan' => ['nullable', 'string', 'size:10', 'regex:/^[A-Za-z0-9]{10}$/'],
             'payment_terms' => 'nullable|string|max:100',
+            'payment_terms_days' => 'nullable|integer|min:0',
             'credit_limit' => 'nullable|numeric|min:0',
             'status' => 'required|in:Active,Inactive',
         ]);
 
+        $validator->after(function ($v) use ($request) {
+            if ($request->boolean('gst_registered') && $request->has('gst_registrations')) {
+                GstinValidator::validateRegistrationRows($v, (array) $request->input('gst_registrations', []), 'gst_registrations');
+            }
+        });
+
+        $validated = $validator->validate();
+
+        $regRows = $request->has('gst_registrations') ? (array) $request->input('gst_registrations', []) : null;
+        $gstRegistered = $request->has('gst_registered') ? $request->boolean('gst_registered') : (bool) $customer->gst_registered;
+        $legacyGstin = $validated['gstin'] ?? null;
+        unset($validated['gst_registrations']);
+
+        if (!empty($validated['state_id']) && empty($validated['state'])) {
+            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        }
         if (!empty($validated['pan'])) {
             $validated['pan'] = strtoupper($validated['pan']);
         }
 
-        $old = $customer->toArray();
-        $customer->update($validated);
-        AuditService::log('masters', $customer->code, 'update', $old, $customer->toArray(), 'Updated customer');
+        DB::transaction(function () use ($customer, $validated, $regRows, $gstRegistered, $legacyGstin) {
+            $old = $customer->load('gstRegistrations')->toArray();
+            $customer->update($validated);
+            GstRegistrationManager::sync(
+                $customer,
+                'gstRegistrations',
+                $regRows,
+                $gstRegistered,
+                $legacyGstin,
+                $customer->state_id,
+                $customer->billing_address
+            );
+            AuditService::log('masters', $customer->code, 'update', $old, $customer->fresh('gstRegistrations')->toArray(), 'Updated customer');
+        });
 
         return redirect()->route('masters.customers.index')->with('success', "Customer '{$customer->name}' updated successfully.");
     }

@@ -10,6 +10,11 @@ class Plant extends Model
     use SoftDeletes;
     protected $guarded = [];
 
+    public function stateMaster()
+    {
+        return $this->belongsTo(StateMaster::class, 'state_id');
+    }
+
     public function departments()
     {
         return $this->hasMany(Department::class);

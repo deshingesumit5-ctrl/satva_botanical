@@ -19,10 +19,12 @@ class Supplier extends Model
         'address',
         'address_line',
         'state',
+        'state_id',
         'city',
         'pincode',
         'landmark',
         'gstin',
+        'gst_registered',
         'pan',
         'opening_balance',
         'remarks',
@@ -43,7 +45,28 @@ class Supplier extends Model
     protected $casts = [
         'supplied_material_categories' => 'array',
         'opening_balance' => 'decimal:2',
+        'gst_registered' => 'boolean',
     ];
+
+    public function stateMaster()
+    {
+        return $this->belongsTo(StateMaster::class, 'state_id');
+    }
+
+    public function gstRegistrations()
+    {
+        return $this->hasMany(SupplierGstRegistration::class, 'supplier_id')
+            ->orderByDesc('is_default')
+            ->orderBy('id');
+    }
+
+    public function defaultGstRegistration()
+    {
+        return $this->hasOne(SupplierGstRegistration::class, 'supplier_id')
+            ->where('status', 'Active')
+            ->orderByDesc('is_default')
+            ->orderBy('id');
+    }
 
     public function getSupplierCodeAttribute()
     {

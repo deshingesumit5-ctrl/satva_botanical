@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
 use App\Models\QcTest;
+use App\Models\Uom;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
 
@@ -32,8 +33,9 @@ class QcTestController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $qcTests = $query->latest()->paginate($perPage)->withQueryString();
+        $uoms = Uom::dropdownOptions(false);
 
-        return view('masters.qc-tests.index', compact('qcTests'));
+        return view('masters.qc-tests.index', compact('qcTests', 'uoms'));
     }
 
     public function store(Request $request)
@@ -73,7 +75,11 @@ class QcTestController extends Controller
         if (request()->wantsJson()) {
             return response()->json($qcTest);
         }
-        return view('masters.qc-tests.edit', compact('qcTest'));
+        $existingUomId = $qcTest->uom
+            ? Uom::whereRaw('LOWER(TRIM(uom_code)) = ?', [mb_strtolower(trim((string) $qcTest->uom))])->value('id')
+            : null;
+        $uoms = Uom::dropdownOptions(false, $existingUomId);
+        return view('masters.qc-tests.edit', compact('qcTest', 'uoms'));
     }
 
     public function update(Request $request, QcTest $qcTest)

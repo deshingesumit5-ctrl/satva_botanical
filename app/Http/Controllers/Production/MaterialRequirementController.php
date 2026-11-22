@@ -109,6 +109,14 @@ class MaterialRequirementController extends Controller
                             throw new \RuntimeException('Matching batch material requirement not found.');
                         }
 
+                        \App\Rules\UomDecimalPrecision::check(
+                            $row['allocated_qty'] ?? $row['quantity'] ?? null,
+                            $requirement->uom_id ?? $requirement->material?->base_uom_id,
+                            function ($msg) {
+                                throw new \RuntimeException($msg);
+                            }
+                        );
+
                         // StockService validates stock availability, qc status, expiry date
                         $this->stockService->allocate((int) $lotId, $qty, $batchRef, $batch->id);
 
@@ -153,11 +161,23 @@ class MaterialRequirementController extends Controller
 
     public function consume(Request $request, Batch $batch)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'allocation_id' => 'required|exists:batch_material_allocations,id',
             'quantity' => 'required|numeric|min:0.001',
             'stage_execution_id' => 'nullable|exists:batch_stage_executions,id',
         ]);
+        $validator->after(function ($v) use ($request) {
+            if ($request->filled('allocation_id')) {
+                $alloc = BatchMaterialAllocation::with('material')->find($request->input('allocation_id'));
+                $uomId = $alloc?->uom_id ?? $alloc?->material?->base_uom_id;
+                \App\Rules\UomDecimalPrecision::check(
+                    $request->input('quantity'),
+                    $uomId,
+                    fn($msg) => $v->errors()->add('quantity', $msg)
+                );
+            }
+        });
+        $validated = $validator->validate();
 
         $allocation = BatchMaterialAllocation::findOrFail($validated['allocation_id']);
 

@@ -1294,4 +1294,65 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
             }
         }
     });
+
+    function stepForPrecision(precision) {
+        const p = Math.max(0, Math.min(4, parseInt(precision, 10)));
+        if (isNaN(p)) return '0.01';
+        return p === 0 ? '1' : '0.' + '0'.repeat(p - 1) + '1';
+    }
+
+    function applyPrecisionToInput(input, precision) {
+        if (!input) return;
+        const p = Math.max(0, Math.min(4, parseInt(precision, 10)));
+        if (isNaN(p)) return;
+        input.setAttribute('step', stepForPrecision(p));
+        input.dataset.activeUomPrecision = String(p);
+    }
+
+    function syncUomStepFromSelect(selectEl) {
+        if (!selectEl) return;
+        const opt = selectEl.options[selectEl.selectedIndex];
+        if (!opt || opt.dataset.uomPrecision === undefined || opt.dataset.uomPrecision === '') return;
+
+        const targetSelector = selectEl.dataset.uomStepTarget;
+        if (targetSelector) {
+            document.querySelectorAll(targetSelector).forEach(function (inp) {
+                applyPrecisionToInput(inp, opt.dataset.uomPrecision);
+            });
+            return;
+        }
+
+        const container = selectEl.closest('tr, .lot-alloc-row, form');
+        if (!container) return;
+        container.querySelectorAll('input[data-uom-qty]').forEach(function (inp) {
+            applyPrecisionToInput(inp, opt.dataset.uomPrecision);
+        });
+    }
+
+    function initUomPrecisionInputs(root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('input[data-fixed-uom-precision]').forEach(function (inp) {
+            applyPrecisionToInput(inp, inp.dataset.fixedUomPrecision);
+        });
+        scope.querySelectorAll('select.uom-select, select[data-uom-step-target], select.lot-select').forEach(function (sel) {
+            syncUomStepFromSelect(sel);
+        });
+    }
+
+    window.initUomPrecisionInputs = initUomPrecisionInputs;
+    window.syncUomStepFromSelect = syncUomStepFromSelect;
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initUomPrecisionInputs(document);
+    });
+    document.addEventListener('show.bs.modal', function (e) {
+        if (e.target) initUomPrecisionInputs(e.target);
+    });
+    document.addEventListener('change', function (e) {
+        const el = e.target;
+        if (!el || el.tagName !== 'SELECT') return;
+        if (el.matches('select.uom-select, select[data-uom-step-target], select.lot-select')) {
+            syncUomStepFromSelect(el);
+        }
+    });
 })();

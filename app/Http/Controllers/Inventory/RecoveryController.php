@@ -52,13 +52,25 @@ class RecoveryController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'source_batch_id' => 'required|exists:batches,id',
             'material_id'     => 'required|exists:materials,id',
             'generated_qty'   => 'required|numeric|min:0.001',
             'warehouse_id'    => 'required|exists:warehouses,id',
             'recovery_date'   => 'required|date',
         ]);
+        $validator->after(function ($v) use ($request) {
+            $uomId = $request->filled('material_id')
+                ? \App\Models\Material::where('id', $request->input('material_id'))->value('base_uom_id')
+                : null;
+            $uomId = $uomId ?: \App\Models\Uom::where('uom_code', 'LTR')->value('id');
+            \App\Rules\UomDecimalPrecision::check(
+                $request->input('generated_qty'),
+                $uomId,
+                fn($msg) => $v->errors()->add('generated_qty', $msg)
+            );
+        });
+        $validated = $validator->validate();
 
         $lotNo = $request->input('recovery_lot_number') ?: ('REC-' . date('Ymd') . '-' . str_pad(RecoveryLot::count() + 1, 3, '0', STR_PAD_LEFT));
 
@@ -86,11 +98,20 @@ class RecoveryController extends Controller
 
     public function consume(Request $request, RecoveryLot $lot)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'consuming_batch_id' => 'required|exists:batches,id',
             'consuming_stage_id' => 'nullable|exists:stages,id',
             'quantity'           => 'required|numeric|min:0.001',
         ]);
+        $validator->after(function ($v) use ($request, $lot) {
+            $uomId = $lot->material?->base_uom_id ?: \App\Models\Uom::where('uom_code', 'LTR')->value('id');
+            \App\Rules\UomDecimalPrecision::check(
+                $request->input('quantity'),
+                $uomId,
+                fn($msg) => $v->errors()->add('quantity', $msg)
+            );
+        });
+        $validated = $validator->validate();
 
         try {
             $this->recoveryService->consume(

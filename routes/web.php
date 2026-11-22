@@ -145,6 +145,9 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('categories', ProductCategoryController::class);
         Route::post('categories/{category}/toggle-status', [ProductCategoryController::class, 'toggleStatus'])->name('categories.toggle-status');
 
+        Route::resource('material-categories', \App\Http\Controllers\Masters\MaterialCategoryController::class);
+        Route::post('material-categories/{material_category}/toggle-status', [\App\Http\Controllers\Masters\MaterialCategoryController::class, 'toggleStatus'])->name('material-categories.toggle-status');
+
         Route::resource('products', ProductController::class);
         Route::post('products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])->name('products.toggle-status');
 
@@ -156,6 +159,10 @@ Route::middleware(['auth', 'permission'])->group(function () {
 
         Route::resource('customers', CustomerController::class);
         Route::post('customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
+
+        Route::get('states/export', [\App\Http\Controllers\Masters\StateMasterController::class, 'export'])->name('states.export');
+        Route::resource('states', \App\Http\Controllers\Masters\StateMasterController::class)->except(['destroy']);
+        Route::post('states/{state}/toggle-status', [\App\Http\Controllers\Masters\StateMasterController::class, 'toggleStatus'])->name('states.toggle-status');
 
         Route::resource('stages', StageController::class);
         Route::post('stages/{stage}/toggle-status', [StageController::class, 'toggleStatus'])->name('stages.toggle-status');

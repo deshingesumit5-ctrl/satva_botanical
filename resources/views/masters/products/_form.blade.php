@@ -46,11 +46,11 @@
 
     <div class="col-md-3 col-12">
         <label class="form-label required">Unit</label>
-        <select name="base_uom_id" class="form-select @error('base_uom_id') is-invalid @enderror" required>
+        <select name="base_uom_id" id="productBaseUomSelect" class="form-select uom-select @error('base_uom_id') is-invalid @enderror" data-uom-step-target="#openingQuantityInput" required>
             <option value="">Select Unit</option>
             @foreach($uoms as $u)
-                <option value="{{ $u->id }}" {{ (string) old('base_uom_id', $isEdit ? $product->base_uom_id : '') === (string) $u->id ? 'selected' : '' }}>
-                    {{ $u->name }} ({{ $u->symbol }})
+                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}" {{ (string) old('base_uom_id', $isEdit ? $product->base_uom_id : '') === (string) $u->id ? 'selected' : '' }}>
+                    {{ $u->display_label }}@if($u->status !== 'Active') (Inactive)@endif
                 </option>
             @endforeach
         </select>
@@ -221,7 +221,7 @@
                         <option value="">None</option>
                         @foreach($allUoms ?? $uoms as $au)
                             <option value="{{ $au->id }}" {{ (string) old('alternate_uom_id', $isEdit ? $product->alternate_uom_id : '') === (string) $au->id ? 'selected' : '' }}>
-                                {{ $au->name }} ({{ $au->symbol }})
+                                {{ $au->display_label }}@if($au->status !== 'Active') (Inactive)@endif
                             </option>
                         @endforeach
                     </select>

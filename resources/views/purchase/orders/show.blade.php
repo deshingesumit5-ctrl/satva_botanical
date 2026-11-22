@@ -64,7 +64,30 @@
                                 </tr>
                                 @endforeach
                             </tbody>
+                            @php
+                                $snap = $order->tax_snapshot ?? [];
+                                $isIgst = ($order->tax_type ?? ($snap['tax_type'] ?? '')) === 'IGST';
+                            @endphp
                             <tfoot class="table-light">
+                                <tr>
+                                    <td colspan="6" class="text-end">Taxable Subtotal:</td>
+                                    <td class="text-end fw-semibold">₹{{ number_format($order->taxable_amount, 2) }}</td>
+                                </tr>
+                                @if($isIgst)
+                                    <tr>
+                                        <td colspan="6" class="text-end">IGST:</td>
+                                        <td class="text-end fw-semibold">₹{{ number_format($snap['igst_amount'] ?? $order->igst_amount, 2) }}</td>
+                                    </tr>
+                                @else
+                                    <tr>
+                                        <td colspan="6" class="text-end">CGST:</td>
+                                        <td class="text-end fw-semibold">₹{{ number_format($snap['cgst_amount'] ?? $order->cgst_amount, 2) }}</td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="6" class="text-end">SGST:</td>
+                                        <td class="text-end fw-semibold">₹{{ number_format($snap['sgst_amount'] ?? $order->sgst_amount, 2) }}</td>
+                                    </tr>
+                                @endif
                                 <tr>
                                     <td colspan="6" class="text-end fw-bold">Grand Total (Inclusive of Taxes):</td>
                                     <td class="text-end fw-bold text-success fs-5">₹{{ number_format($order->total_amount, 2) }}</td>
@@ -84,7 +107,13 @@
                         <label class="text-muted small">Vendor Name</label>
                         <div class="fw-bold">{{ $order->supplier->name ?? '-' }}</div>
                         <div class="small text-muted">{{ $order->supplier->address_line ?? '' }}, {{ $order->supplier->city ?? '' }}</div>
-                        <div class="small">GSTIN: <code>{{ $order->supplier->gstin ?? 'N/A' }}</code></div>
+                        <div class="small">Vendor GSTIN: <code>{{ $snap['party_gstin'] ?? ($order->supplier->gstin ?? 'N/A') }}</code>
+                            @if(!empty($snap['party_state_code'])) ({{ $snap['party_state_code'] }} - {{ $snap['party_state_name'] }})@endif
+                        </div>
+                        @if(!empty($snap['company_gstin']))
+                            <div class="small">Company GSTIN: <code>{{ $snap['company_gstin'] }}</code> ({{ $snap['company_state_code'] ?? '' }} - {{ $snap['company_state_name'] ?? '' }})</div>
+                        @endif
+                        <div class="small mt-1">Tax Determination: <span class="badge {{ $isIgst ? 'bg-info-subtle text-info-emphasis' : 'bg-success-subtle text-success-emphasis' }}">{{ $isIgst ? 'IGST (Inter-State)' : 'CGST + SGST (Intra-State)' }}</span></div>
                     </div>
                     <hr>
                     <div class="row g-2">

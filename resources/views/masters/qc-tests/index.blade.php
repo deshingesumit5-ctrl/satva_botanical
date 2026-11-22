@@ -131,15 +131,24 @@
                         </div>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label">Standard Min</label>
                             <input type="number" step="0.001" name="standard_min" class="form-control"
                                 placeholder="Min limit">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label">Standard Max</label>
                             <input type="number" step="0.001" name="standard_max" class="form-control"
                                 placeholder="Max limit">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">UOM</label>
+                            <select name="uom" class="form-select">
+                                <option value="">None</option>
+                                @foreach($uoms as $u)
+                                    <option value="{{ $u->uom_code }}">{{ $u->display_label }}</option>
+                                @endforeach
+                            </select>
                         </div>
                     </div>
                     <div class="row g-2 mb-3">

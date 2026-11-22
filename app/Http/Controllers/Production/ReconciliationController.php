@@ -56,43 +56,43 @@ class ReconciliationController extends Controller
         $countedStageMatKeys = [];
         foreach ($consumptions as $c) {
             $mat = $c->material ?? ($c->stockLot ? $c->stockLot->material : null);
-            $cat = $mat ? $mat->material_category : 'Raw';
+            $mat?->loadMissing('category');
+            $cat = $mat?->category;
             $qty = (float) ($c->actual_consumed_qty ?? $c->net_consumed_qty ?? $c->allocated_qty ?? $c->consumed_qty ?? 0);
 
-            if ($cat === 'Raw')
-                $rawQty += $qty;
-            elseif ($cat === 'Chemical')
-                $chemQty += $qty;
-            elseif ($cat === 'Solvent')
+            if ($cat && $cat->production_consumption_applicable && $cat->production_output_applicable) {
                 $solvQty += $qty;
-            elseif ($cat === 'Water')
+            } elseif ($cat && (!$cat->inventory_applicable || !$cat->qc_applicable)) {
                 $waterQty += $qty;
-            else
+            } elseif ($cat && $cat->purchase_applicable && $cat->qc_applicable) {
+                $rawQty += $qty;
+            } else {
                 $otherInputQty += $qty;
+            }
 
             if ($c->recipe_stage_id && $c->material_id) {
                 $countedStageMatKeys[$c->recipe_stage_id . '_' . $c->material_id] = true;
             }
         }
 
-        // Also include recipe input materials that were not lot-tracked (e.g. Demineralized Water)
+        // Also include recipe input materials without lot deductions (e.g. non-inventory utilities)
         if ($batch->recipeVersion && $batch->recipeVersion->stages) {
             foreach ($batch->recipeVersion->stages as $rStage) {
                 foreach ($rStage->inputMaterials as $inMat) {
                     $key = $rStage->id . '_' . ($inMat->material_id ?? 0);
                     if (empty($countedStageMatKeys[$key])) {
-                        $cat = $inMat->material ? $inMat->material->material_category : ($inMat->material_category ?? 'Raw');
+                        $inMat->material?->loadMissing('category');
+                        $cat = $inMat->material?->category;
                         $qty = (float) $inMat->standard_qty;
-                        if ($cat === 'Raw')
-                            $rawQty += $qty;
-                        elseif ($cat === 'Chemical')
-                            $chemQty += $qty;
-                        elseif ($cat === 'Solvent')
+                        if ($cat && $cat->production_consumption_applicable && $cat->production_output_applicable) {
                             $solvQty += $qty;
-                        elseif ($cat === 'Water')
+                        } elseif ($cat && (!$cat->inventory_applicable || !$cat->qc_applicable)) {
                             $waterQty += $qty;
-                        else
+                        } elseif ($cat && $cat->purchase_applicable && $cat->qc_applicable) {
+                            $rawQty += $qty;
+                        } else {
                             $otherInputQty += $qty;
+                        }
                     }
                 }
             }
@@ -162,7 +162,7 @@ class ReconciliationController extends Controller
             $request->merge(['fg_qty' => $fallbackFg]);
         }
 
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'raw_material_qty' => 'nullable|numeric|min:0',
             'water_qty' => 'nullable|numeric|min:0',
             'chemical_qty' => 'nullable|numeric|min:0',
@@ -180,6 +180,15 @@ class ReconciliationController extends Controller
             'destination_warehouse_id' => 'required|exists:warehouses,id',
             'remarks' => 'nullable|string',
         ]);
+        $validator->after(function ($v) use ($request, $batch) {
+            $uomId = $batch->uom_id ?? $batch->product?->base_uom_id;
+            \App\Rules\UomDecimalPrecision::check(
+                $request->input('fg_qty'),
+                $uomId,
+                fn($msg) => $v->errors()->add('fg_qty', $msg)
+            );
+        });
+        $validated = $validator->validate();
 
         try {
             DB::transaction(function () use ($batch, $validated) {

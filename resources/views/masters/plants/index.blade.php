@@ -42,6 +42,7 @@
                             <th>Plant Code</th>
                             <th>Plant Name</th>
                             <th>GSTIN</th>
+                            <th>State</th>
                             <th>Address / City</th>
                             <th>Status</th>
                             <th width="120" class="text-end">Actions</th>
@@ -54,6 +55,7 @@
                                 <td class="fw-bold text-success">{{ $plant->code }}</td>
                                 <td class="fw-semibold text-dark">{{ $plant->name }}</td>
                                 <td><code>{{ $plant->gstin ?? '-' }}</code></td>
+                                <td>{{ $plant->stateMaster?->display_label ?? '-' }}</td>
                                 <td>{{ $plant->address ? Str::limit($plant->address, 40) : '-' }}</td>
                                 <td>
                                     <form action="{{ route('masters.plants.toggle-status', $plant) }}" method="POST"
@@ -115,6 +117,17 @@
                             <label class="form-label">GSTIN</label>
                             <input type="text" name="gstin" class="form-control" placeholder="27ABCDE1234F1Z5">
                         </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">State</label>
+                        <select name="state_id" class="form-select">
+                            <option value="">Select State</option>
+                            @foreach($states ?? [] as $st)
+                                @if($st->state_type !== 'SPECIAL_REFERENCE')
+                                    <option value="{{ $st->id }}">{{ $st->display_label }}</option>
+                                @endif
+                            @endforeach
+                        </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Address</label>

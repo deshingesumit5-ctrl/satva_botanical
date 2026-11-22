@@ -43,7 +43,7 @@ class WasteController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'batch_id' => 'required|exists:batches,id',
             'waste_type' => 'required|string|max:100',
             'item_name' => 'required|string|max:150',
@@ -53,6 +53,14 @@ class WasteController extends Controller
             'disposal_date' => 'nullable|date',
             'remarks' => 'nullable|string',
         ]);
+        $validator->after(function ($v) use ($request) {
+            \App\Rules\UomDecimalPrecision::check(
+                $request->input('quantity'),
+                $request->input('uom_id'),
+                fn($msg) => $v->errors()->add('quantity', $msg)
+            );
+        });
+        $validated = $validator->validate();
 
         $record = WasteRecord::create([
             'batch_id' => $validated['batch_id'],

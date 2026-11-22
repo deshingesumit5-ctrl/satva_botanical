@@ -3,22 +3,28 @@
 namespace App\Http\Controllers\Sales;
 
 use App\Http\Controllers\Controller;
+use App\Models\CompanyGstRegistration;
 use App\Models\Grn;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseOrder;
 use App\Models\Supplier;
+use App\Models\SupplierGstRegistration;
 use App\Services\AuditService;
 use App\Services\DocumentNumberService;
+use App\Services\GstRegistrationManager;
+use App\Services\GstTaxTypeResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class PurchaseInvoiceController extends Controller
 {
     protected DocumentNumberService $docService;
+    protected GstTaxTypeResolver $gstResolver;
 
-    public function __construct(DocumentNumberService $docService)
+    public function __construct(DocumentNumberService $docService, GstTaxTypeResolver $gstResolver)
     {
         $this->docService = $docService;
+        $this->gstResolver = $gstResolver;
     }
 
     public function index(Request $request)
@@ -47,10 +53,12 @@ class PurchaseInvoiceController extends Controller
     public function create()
     {
         $suppliers = Supplier::where('status', 'Active')->orderBy('name')->get();
-        $grns = Grn::where('status', 'Completed')->with('supplier')->latest()->get();
+        $grns = Grn::where('status', 'Completed')->with(['supplier', 'purchaseOrder'])->latest()->get();
         $orders = PurchaseOrder::where('status', 'Approved')->with('supplier')->latest()->get();
+        $companyRegistrations = CompanyGstRegistration::with('state')->where('status', 'Active')->orderByDesc('is_default')->orderBy('id')->get();
+        $supplierRegistrationsByParty = GstRegistrationManager::activeRegistrationsMap(SupplierGstRegistration::class, 'supplier_id');
 
-        return view('sales.purchase-invoices.create', compact('suppliers', 'grns', 'orders'));
+        return view('sales.purchase-invoices.create', compact('suppliers', 'grns', 'orders', 'companyRegistrations', 'supplierRegistrationsByParty'));
     }
 
     public function store(Request $request)
@@ -70,6 +78,8 @@ class PurchaseInvoiceController extends Controller
 
         $validated = $request->validate([
             'supplier_id' => 'required|exists:suppliers,id',
+            'company_gst_registration_id' => 'nullable|exists:company_gst_registrations,id',
+            'party_gst_registration_id' => 'nullable|exists:supplier_gst_registrations,id',
             'supplier_invoice_number' => 'required|string|max:50',
             'grn_id' => 'nullable|exists:grns,id',
             'purchase_order_id' => 'nullable|exists:purchase_orders,id',
@@ -79,29 +89,51 @@ class PurchaseInvoiceController extends Controller
             'total_amount' => 'required|numeric|min:0.01|gte:taxable_amount',
         ]);
 
-        $internalNumber = $this->docService->generate('PURCHASE_INV');
-        $grn = !empty($validated['grn_id']) ? Grn::find($validated['grn_id']) : null;
+        $grn = !empty($validated['grn_id']) ? Grn::with('purchaseOrder')->find($validated['grn_id']) : null;
         $poId = $validated['purchase_order_id'] ?? $grn?->purchase_order_id;
+        $linkedPo = $poId ? PurchaseOrder::find($poId) : null;
 
         $taxable = (float) $validated['taxable_amount'];
         $otherCharges = (float) ($validated['other_charges'] ?? 0);
         $totalAmount = (float) $validated['total_amount'];
         $taxDiff = max(0, round($totalAmount - $taxable - $otherCharges, 2));
-        $cgst = round($taxDiff / 2, 2);
-        $sgst = round($taxDiff - $cgst, 2);
+
+        $supplier = Supplier::findOrFail($validated['supplier_id']);
+        try {
+            $gst = $this->gstResolver->resolveForPurchase(
+                !empty($validated['company_gst_registration_id']) ? (int) $validated['company_gst_registration_id'] : $linkedPo?->company_gst_registration_id,
+                $supplier,
+                !empty($validated['party_gst_registration_id']) ? (int) $validated['party_gst_registration_id'] : $linkedPo?->party_gst_registration_id,
+                $taxable,
+                $taxDiff,
+                []
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['_general' => [$e->getMessage()]]], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $internalNumber = $this->docService->generate('PURCHASE_INV');
 
         $invoice = PurchaseInvoice::create([
             'internal_invoice_number' => $internalNumber,
             'supplier_invoice_number' => $validated['supplier_invoice_number'],
             'supplier_id' => $validated['supplier_id'],
+            'company_gst_registration_id' => $gst['company_gst_registration_id'],
+            'party_gst_registration_id' => $gst['party_gst_registration_id'],
+            'place_of_supply_state_id' => $gst['place_of_supply_state_id'],
+            'tax_type' => $gst['tax_type'],
+            'tax_snapshot' => $gst['snapshot'],
             'grn_id' => $validated['grn_id'] ?? null,
             'purchase_order_id' => $poId,
             'invoice_date' => $validated['invoice_date'],
             'taxable_amount' => $taxable,
             'discount_amount' => 0,
-            'cgst_amount' => $cgst,
-            'sgst_amount' => $sgst,
-            'igst_amount' => 0,
+            'cgst_amount' => $gst['cgst_amount'],
+            'sgst_amount' => $gst['sgst_amount'],
+            'igst_amount' => $gst['igst_amount'],
             'other_charges' => $otherCharges,
             'total_amount' => $totalAmount,
             'paid_amount' => 0,

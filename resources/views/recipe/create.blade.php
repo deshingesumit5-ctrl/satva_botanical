@@ -37,14 +37,14 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Reference Batch Size</label>
-                        <input type="number" step="0.01" name="reference_batch_size" class="form-control" required placeholder="e.g. 1000">
+                        <input type="number" step="0.01" name="reference_batch_size" id="recipeRefBatchSize" data-uom-qty class="form-control" required placeholder="e.g. 1000">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Batch UOM</label>
-                        <select name="batch_uom_id" class="form-select" required>
+                        <select name="batch_uom_id" class="form-select uom-select" data-uom-step-target="#recipeRefBatchSize" required>
                             <option value="">Select UOM</option>
                             @foreach($uoms as $u)
-                                <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                             @endforeach
                         </select>
                     </div>

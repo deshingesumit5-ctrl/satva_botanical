@@ -433,21 +433,25 @@
                     </div>
 
                     @if(!empty($inputMaterialCards))
+                        @php $execUomPrecisions = \App\Models\Uom::pluck('decimal_precision', 'id'); @endphp
                         <div class="d-flex flex-column gap-3" id="inputMaterialsContainer">
                             @foreach($inputMaterialCards as $card)
                                 @php
                                     $matId = $card['material_id'];
                                     $matLots = $availableLotsByMaterial[$matId] ?? [];
                                     $uomLabel = $card['uom_label'];
+                                    $cardPrecision = (int) ($execUomPrecisions[$card['uom_id'] ?? 0] ?? 3);
                                     $savedRows = $card['rows'];
                                     $initialRows = $savedRows->count() > 0 ? $savedRows : collect([null]);
                                     $totalAllocatedForMat = (float) $savedRows->sum('actual_consumed_qty');
                                 @endphp
-                                <div class="material-alloc-card"
+                                    <div class="material-alloc-card"
                                     data-material-card="{{ $matId }}"
                                     data-material-name="{{ $card['material_name'] }}"
                                     data-uom="{{ $uomLabel }}"
                                     data-uom-id="{{ $card['uom_id'] }}"
+                                    data-uom-precision="{{ $cardPrecision }}"
+                                    data-non-inventory="{{ empty($card['is_inventory_item']) ? '1' : '0' }}"
                                     data-planned="{{ $card['planned_qty'] }}"
                                     data-mandatory="{{ $card['is_mandatory'] ? '1' : '0' }}">
                                     <div class="material-alloc-card-header">
@@ -455,6 +459,9 @@
                                             <span class="fw-bold text-dark fs-6">{{ $card['material_name'] }}</span>
                                             @if($card['material_code'])
                                                 <span class="badge bg-light text-secondary border font-monospace">{{ $card['material_code'] }}</span>
+                                            @endif
+                                            @if(isset($card['is_inventory_item']) && !$card['is_inventory_item'])
+                                                <span class="badge bg-info-subtle text-info border border-info-subtle">Non-Inventory</span>
                                             @endif
                                             @if($card['is_mandatory'])
                                                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Required</span>
@@ -475,6 +482,41 @@
                                         </div>
                                     </div>
 
+                                    @if(isset($card['is_inventory_item']) && !$card['is_inventory_item'])
+                                        @php
+                                            $directRow = $savedRows->first();
+                                            $directRowId = $directRow?->id;
+                                            $directQty = $directRow && (float) $directRow->actual_consumed_qty > 0 ? (float) $directRow->actual_consumed_qty : '';
+                                            $directConsumed = $directRow && $directRow->status === 'Consumed';
+                                            $directDisabled = $isReadOnlyStage || $directConsumed;
+                                        @endphp
+                                        <div class="p-3 bg-white">
+                                            <div class="row g-2 align-items-center" data-lot-row data-row-index="0" data-consumed="{{ $directConsumed ? '1' : '0' }}">
+                                                <input type="hidden" name="material_allocations[{{ $matId }}][0][id]" value="{{ $directRowId }}">
+                                                <input type="hidden" name="material_allocations[{{ $matId }}][0][material_id]" value="{{ $matId }}">
+                                                <input type="hidden" name="material_allocations[{{ $matId }}][0][uom_id]" value="{{ $card['uom_id'] }}">
+                                                <input type="hidden" name="material_allocations[{{ $matId }}][0][stock_lot_id]" value="">
+                                                <div class="col-md-5">
+                                                    <span class="small text-muted">Direct Charged Quantity (recorded on batch only, no stock lot)</span>
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <div class="input-group input-group-sm">
+                                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($cardPrecision) }}" data-fixed-uom-precision="{{ $cardPrecision }}" min="0"
+                                                            name="material_allocations[{{ $matId }}][0][allocate_qty]"
+                                                            class="form-control form-control-sm lot-allocate-input"
+                                                            data-material-id="{{ $matId }}"
+                                                            value="{{ $directQty !== '' ? $directQty : '' }}"
+                                                            placeholder="Charged qty"
+                                                            {{ $directDisabled ? 'readonly disabled' : '' }}>
+                                                        <span class="input-group-text bg-light text-muted">{{ $uomLabel }}</span>
+                                                    </div>
+                                                    @if($directConsumed)
+                                                        <input type="hidden" name="material_allocations[{{ $matId }}][0][allocate_qty]" value="{{ $directQty }}">
+                                                    @endif
+                                                </div>
+                                            </div>
+                                        </div>
+                                    @else
                                     <div class="lot-alloc-grid-header">
                                         <div>Lot No</div>
                                         <div>Available Qty</div>
@@ -544,7 +586,8 @@
                                                     <span class="lot-mobile-label">Allocate Qty ({{ $uomLabel }})</span>
                                                     <div class="input-group input-group-sm">
                                                         <input type="number"
-                                                            step="0.001"
+                                                            step="{{ \App\Models\Uom::stepForPrecision($cardPrecision) }}"
+                                                            data-fixed-uom-precision="{{ $cardPrecision }}"
                                                             min="0"
                                                             name="material_allocations[{{ $matId }}][{{ $rIdx }}][allocate_qty]"
                                                             class="form-control form-control-sm lot-allocate-input"
@@ -586,6 +629,7 @@
                                             </button>
                                             <small class="text-muted">Multiple lots can be combined to fulfill the required quantity.</small>
                                         </div>
+                                    @endif
                                     @endif
                                 </div>
                             @endforeach
@@ -881,7 +925,8 @@
                                                 <input type="hidden" name="stage_outputs[{{ $oIdx }}][destination_warehouse_id]" value="{{ $outRow['destination_warehouse_id'] }}">
                                                 <input type="hidden" name="stage_outputs[{{ $oIdx }}][qc_required]" value="{{ $outRow['qc_required'] ? 1 : 0 }}">
                                                 <div class="input-group input-group-sm">
-                                                    <input type="number" step="0.001" min="0"
+                                                    @php $outPrec = (int) (($execUomPrecisions[$outRow['uom_id'] ?? 0] ?? null) ?? \App\Models\Uom::where('id', $outRow['uom_id'] ?? 0)->value('decimal_precision') ?? 3); @endphp
+                                                    <input type="number" step="{{ \App\Models\Uom::stepForPrecision($outPrec) }}" data-fixed-uom-precision="{{ $outPrec }}" min="0"
                                                         name="stage_outputs[{{ $oIdx }}][actual_qty]"
                                                         class="form-control form-control-sm"
                                                         value="{{ $outRow['actual_qty'] !== null ? $outRow['actual_qty'] : '' }}"
@@ -1190,6 +1235,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const card = document.querySelector('[data-material-card="' + materialId + '"]');
         const uomLabel = card?.dataset.uom || 'kg';
         const uomId = card?.dataset.uomId || '';
+        const uomPrecision = parseInt(card?.dataset.uomPrecision ?? '3', 10);
+        const stepAttr = uomPrecision === 0 ? '1' : ('0.' + '0'.repeat(Math.max(0, uomPrecision - 1)) + '1');
         const lots = lotsCatalog[materialId] || [];
 
         let optionsHtml = '<option value="">Select lot...</option>';
@@ -1230,7 +1277,7 @@ document.addEventListener('DOMContentLoaded', function () {
             + '<div>'
                 + '<span class="lot-mobile-label">Allocate Qty (' + escapeHtml(uomLabel) + ')</span>'
                 + '<div class="input-group input-group-sm">'
-                    + '<input type="number" step="0.001" min="0" class="form-control form-control-sm lot-allocate-input" data-material-id="' + escapeHtml(materialId) + '" data-field="allocate_qty" value="" placeholder="0.00">'
+                    + '<input type="number" step="' + stepAttr + '" data-fixed-uom-precision="' + uomPrecision + '" min="0" class="form-control form-control-sm lot-allocate-input" data-material-id="' + escapeHtml(materialId) + '" data-field="allocate_qty" value="" placeholder="0.00">'
                     + '<span class="input-group-text bg-light text-muted">' + escapeHtml(uomLabel) + '</span>'
                 + '</div>'
                 + '<div class="invalid-feedback d-block lot-error-msg" style="display: none !important;"></div>'

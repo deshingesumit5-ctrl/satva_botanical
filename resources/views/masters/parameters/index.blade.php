@@ -139,7 +139,12 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
                             <label class="form-label">Default UOM</label>
-                            <input type="text" name="default_uom" class="form-control" placeholder="e.g. °C, RPM">
+                            <select name="uom" class="form-select">
+                                <option value="">None</option>
+                                @foreach($uoms as $u)
+                                    <option value="{{ $u->uom_code }}">{{ $u->display_label }}</option>
+                                @endforeach
+                            </select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Min Limit</label>

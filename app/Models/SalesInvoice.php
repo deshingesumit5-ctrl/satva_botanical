@@ -19,7 +19,23 @@ class SalesInvoice extends Model
         'total_amount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'balance_amount' => 'decimal:2',
+        'tax_snapshot' => 'array',
     ];
+
+    public function companyGstRegistration()
+    {
+        return $this->belongsTo(CompanyGstRegistration::class, 'company_gst_registration_id');
+    }
+
+    public function partyGstRegistration()
+    {
+        return $this->belongsTo(CustomerGstRegistration::class, 'party_gst_registration_id');
+    }
+
+    public function placeOfSupplyState()
+    {
+        return $this->belongsTo(StateMaster::class, 'place_of_supply_state_id');
+    }
 
     public function customer()
     {

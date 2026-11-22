@@ -90,10 +90,10 @@
             </div>
             <div class="col-6">
                 <label class="form-label required">Solvent Material</label>
-                <select name="material_id" class="form-select" required>
+                <select name="material_id" class="form-select uom-select" data-uom-step-target="#recoveryQtyInput" required>
                     <option value="">Select Solvent</option>
                     @foreach($materials ?? [] as $m)
-                        <option value="{{ $m->id }}">{{ $m->name }}</option>
+                        <option value="{{ $m->id }}" data-uom-precision="{{ $m->baseUom->decimal_precision ?? 3 }}">{{ $m->name }}</option>
                     @endforeach
                 </select>
             </div>
@@ -101,7 +101,7 @@
         <div class="row g-2 mb-2">
             <div class="col-4">
                 <label class="form-label required">Recovered Qty (L)</label>
-                <input type="number" step="0.001" name="generated_qty" class="form-control" placeholder="e.g. 400" required>
+                <input type="number" step="0.001" name="generated_qty" id="recoveryQtyInput" data-uom-qty class="form-control" placeholder="e.g. 400" required>
             </div>
             <div class="col-4">
                 <label class="form-label required">Warehouse</label>

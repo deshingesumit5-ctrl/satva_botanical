@@ -86,13 +86,13 @@
         <div class="row g-2 mb-3">
             <div class="col-6">
                 <label class="form-label required">Quantity</label>
-                <input type="number" step="0.001" name="quantity" class="form-control" placeholder="e.g. 250" required>
+                <input type="number" step="0.001" name="quantity" id="wasteQtyInput" data-uom-qty class="form-control" placeholder="e.g. 250" required>
             </div>
             <div class="col-6">
                 <label class="form-label required">UOM</label>
-                <select name="uom_id" class="form-select" required>
+                <select name="uom_id" class="form-select uom-select" data-uom-step-target="#wasteQtyInput" required>
                     @foreach($uoms ?? [] as $u)
-                        <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->uom_code }})</option>
+                        <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                     @endforeach
                 </select>
             </div>

@@ -42,7 +42,7 @@
                         </div>
                     </div>
 
-                    <div class="row g-3 mb-4">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label class="form-label required">Invoice Date</label>
                             <input type="date" name="invoice_date" class="form-control" required
@@ -59,6 +59,18 @@
                                 value="{{ $selectedDispatch->salesOrder->payment_terms ?? 'Net 30 Days' }}" readonly>
                         </div>
                     </div>
+
+                    @include('components.gst-transaction-fields', [
+                        'direction' => 'sales',
+                        'partyLabel' => 'Customer',
+                        'partySelectSelector' => 'select[name="customer_id"]',
+                        'companyRegistrations' => $companyRegistrations ?? collect(),
+                        'partyRegistrationsByParty' => $customerRegistrationsByParty ?? [],
+                        'selectedCompanyRegId' => $selectedDispatch?->salesOrder?->company_gst_registration_id,
+                        'selectedPartyRegId' => $selectedDispatch?->salesOrder?->party_gst_registration_id,
+                        'selectedPosStateId' => $selectedDispatch?->salesOrder?->place_of_supply_state_id,
+                        'states' => $states ?? collect(),
+                    ])
 
                     @if($selectedDispatch)
                         <h6 class="fw-bold mb-3">Invoiced Items</h6>

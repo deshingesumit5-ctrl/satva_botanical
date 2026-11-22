@@ -50,7 +50,7 @@
                         </div>
                     </div>
 
-                    <div class="row g-3 mb-4">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label class="form-label required">Taxable Bill Amount (₹)</label>
                             <input type="number" step="0.01" min="0" name="taxable_amount" class="form-control" required
@@ -66,6 +66,14 @@
                                 placeholder="0.00">
                         </div>
                     </div>
+
+                    @include('components.gst-transaction-fields', [
+                        'direction' => 'purchase',
+                        'partyLabel' => 'Supplier',
+                        'partySelectSelector' => 'select[name="supplier_id"]',
+                        'companyRegistrations' => $companyRegistrations ?? collect(),
+                        'partyRegistrationsByParty' => $supplierRegistrationsByParty ?? [],
+                    ])
 
                     <div class="d-flex justify-content-end gap-2">
                         <a href="{{ route('sales.purchase-invoices.index') }}" class="btn btn-light">Cancel</a>
@@ -84,6 +92,7 @@
             const supSelect = form ? form.querySelector('select[name="supplier_id"]') : null;
             if (supId && supSelect) {
                 supSelect.value = supId;
+                supSelect.dispatchEvent(new Event('change'));
             }
         };
     </script>

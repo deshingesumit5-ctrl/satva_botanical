@@ -1,9 +1,9 @@
 @php
     $isEdit = isset($supplier) && $supplier->exists;
     $uid = $isEdit ? 'edit_' . $supplier->id : 'create';
-    $currentState = old('state', $isEdit ? $supplier->state : '');
-    $stateNames = array_values($indianStates ?? \App\Support\IndianStates::all());
-    $hasCustomState = $currentState && !in_array($currentState, $stateNames, true);
+    $allStates = $states ?? \App\Models\StateMaster::dropdownOptions($isEdit ? $supplier->state_id : null, true);
+    $currentStateId = old('state_id', $isEdit ? $supplier->state_id : '');
+    $isAddrSpecial = $currentStateId && ($allStates->firstWhere('id', (int) $currentStateId)?->state_type === 'SPECIAL_REFERENCE');
     $selectedKeys = old('products', $isEdit ? $supplier->items->map(fn ($it) => $it->selection_key)->all() : []);
     $selectedKeys = (array) $selectedKeys;
     $moreOptionsId = 'supplierMoreOptions_' . $uid;
@@ -39,18 +39,24 @@
 
     <!-- Row 2 -->
     <div class="col-md-4 col-12">
-        <label class="form-label required">State</label>
-        <select name="state" class="form-select @error('state') is-invalid @enderror" required>
+        <div class="d-flex justify-content-between align-items-center">
+            <label class="form-label required mb-1">Address State</label>
+            <div class="form-check mb-1">
+                <input class="form-check-input state-special-toggle" type="checkbox" id="supAddrSpecial_{{ $uid }}"
+                    data-target-select="#supAddrState_{{ $uid }}" {{ $isAddrSpecial ? 'checked' : '' }}>
+                <label class="form-check-label small text-muted" for="supAddrSpecial_{{ $uid }}">Special ref</label>
+            </div>
+        </div>
+        <select name="state_id" id="supAddrState_{{ $uid }}" class="form-select @error('state_id') is-invalid @enderror @error('state') is-invalid @enderror" required>
             <option value="">Select State</option>
-            @if($hasCustomState)
-                <option value="{{ $currentState }}" selected>{{ $currentState }}</option>
-            @endif
-            @foreach($indianStates as $gstCode => $stateName)
-                <option value="{{ $stateName }}" {{ $currentState === $stateName ? 'selected' : '' }}>
-                    {{ $gstCode }} - {{ $stateName }}
+            @foreach($allStates as $st)
+                <option value="{{ $st->id }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
+                    {{ (string) $currentStateId === (string) $st->id ? 'selected' : '' }}>
+                    {{ $st->display_label }}@if($st->status !== 'Active') (Inactive)@endif
                 </option>
             @endforeach
         </select>
+        @error('state_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
         @error('state')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 
@@ -119,10 +125,9 @@
     </div>
 
     <div class="col-md-4 col-12">
-        <label class="form-label">GSTIN</label>
-        <input type="text" name="gstin" class="form-control text-uppercase @error('gstin') is-invalid @enderror"
-            value="{{ old('gstin', $isEdit ? $supplier->gstin : '') }}" placeholder="GSTIN" maxlength="15">
-        @error('gstin')<div class="invalid-feedback">{{ $message }}</div>@enderror
+        <label class="form-label">Primary GSTIN (Default)</label>
+        <input type="text" class="form-control bg-light"
+            value="{{ $isEdit ? ($supplier->gstin ?: 'Not Registered') : 'Managed below via GST Registrations' }}" readonly>
     </div>
 
     <div class="col-md-4 col-12">
@@ -215,6 +220,14 @@
         @error('account_type')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 </div>
+
+@include('components.gst-registrations-repeater', [
+    'title' => 'Supplier GST Registrations',
+    'fieldPrefix' => 'gst_registrations',
+    'widgetId' => 'supplierGstWidget_' . $uid,
+    'gstRegistered' => $isEdit ? ($supplier->gst_registered ?? false) : false,
+    'registrations' => $isEdit ? ($supplier->gstRegistrations ?? collect()) : collect(),
+])
 
 <!-- Collapsed More Options -->
 <div class="mt-4 pt-3 border-top">

@@ -34,6 +34,22 @@ class RecipeService
             $errors[] = 'Recipe must have at least one stage before activation.';
         }
 
+        $eligibility = app(EligibilityService::class);
+        $stages = $version->stages()->with(['stage', 'materials.material.category'])->get();
+        foreach ($stages as $stage) {
+            $stageName = $stage->stage?->stage_name ?? $stage->stage?->name ?? ("Stage #{$stage->sequence_no}");
+            foreach ($stage->materials as $rm) {
+                if (!$rm->material) {
+                    continue;
+                }
+                if ($rm->direction === 'input' && !$eligibility->canConsume($rm->material)) {
+                    $errors[] = "{$stageName}: Material '{$rm->material->name}' is not eligible for Production Consumption.";
+                } elseif ($rm->direction === 'output' && !$eligibility->canOutput($rm->material)) {
+                    $errors[] = "{$stageName}: Material '{$rm->material->name}' is not eligible for Production Output.";
+                }
+            }
+        }
+
         return $errors;
     }
 

@@ -59,7 +59,8 @@
                                 </td>
                                 <td>{{ number_format($lots->sum('available_qty'), 3) }} {{ $uomLabel }}</td>
                                 <td>
-                                    <input type="number" step="0.001" min="0" name="allocations[{{ $idx }}][allocated_qty]" class="form-control form-control-sm" value="{{ $pendingQty }}">
+                                    @php $reqPrec = $req->uom?->decimal_precision ?? $req->material?->baseUom?->decimal_precision ?? 3; @endphp
+                                    <input type="number" step="{{ \App\Models\Uom::stepForPrecision($reqPrec) }}" data-fixed-uom-precision="{{ $reqPrec }}" min="0" name="allocations[{{ $idx }}][allocated_qty]" class="form-control form-control-sm" value="{{ $pendingQty }}">
                                 </td>
                             </tr>
                             @empty

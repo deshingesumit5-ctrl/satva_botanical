@@ -19,7 +19,23 @@ class PurchaseOrder extends Model
         'igst_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'approved_at' => 'datetime',
+        'tax_snapshot' => 'array',
     ];
+
+    public function companyGstRegistration()
+    {
+        return $this->belongsTo(CompanyGstRegistration::class, 'company_gst_registration_id');
+    }
+
+    public function partyGstRegistration()
+    {
+        return $this->belongsTo(SupplierGstRegistration::class, 'party_gst_registration_id');
+    }
+
+    public function placeOfSupplyState()
+    {
+        return $this->belongsTo(StateMaster::class, 'place_of_supply_state_id');
+    }
 
     public function requisition()
     {

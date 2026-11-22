@@ -127,7 +127,8 @@
                                     <div class="text-start">
                                         <label class="form-label small text-muted mb-1">Final FG Yield
                                             ({{ $batch->uom->symbol ?? 'KG' }}) *</label>
-                                        <input type="number" step="0.001" name="fg_qty" class="form-control form-control-sm"
+                                        @php $fgPrec = $batch->uom?->decimal_precision ?? $batch->product?->baseUom?->decimal_precision ?? 3; @endphp
+                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($fgPrec) }}" data-fixed-uom-precision="{{ $fgPrec }}" name="fg_qty" class="form-control form-control-sm"
                                             value="{{ $fgQty }}" required style="width: 150px;">
                                     </div>
                                     <div class="text-start">

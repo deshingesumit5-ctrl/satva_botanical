@@ -58,8 +58,8 @@ class ProductController extends Controller
     public function create()
     {
         $categories = ProductCategory::where('status', 'Active')->get();
-        $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
-        $allUoms = Uom::where('status', 'Active')->get();
+        $uoms = Uom::dropdownOptions(true);
+        $allUoms = Uom::dropdownOptions(false);
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
         $materialTypeWarehouseMap = $this->buildMaterialTypeWarehouseMap($warehouses);
 
@@ -141,8 +141,8 @@ class ProductController extends Controller
     public function edit(Product $product)
     {
         $categories = ProductCategory::where('status', 'Active')->get();
-        $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
-        $allUoms = Uom::where('status', 'Active')->get();
+        $uoms = Uom::dropdownOptions(true, $product->base_uom_id);
+        $allUoms = Uom::dropdownOptions(false, $product->alternate_uom_id);
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
         $materialTypeWarehouseMap = $this->buildMaterialTypeWarehouseMap($warehouses);
         $currentStockQty = (float) StockLot::where('product_id', $product->id)

@@ -46,6 +46,33 @@
                                 class="text-danger fs-6">(Due:
                                 ₹{{ number_format($purchaseInvoice->balance_amount, 2) }})</span></div>
                     </div>
+                    @php
+                        $snap = $purchaseInvoice->tax_snapshot ?? [];
+                        $isIgst = ($purchaseInvoice->tax_type ?? ($snap['tax_type'] ?? '')) === 'IGST';
+                    @endphp
+                    <div class="col-12 border-top pt-3 mt-3">
+                        <div class="row g-3 small">
+                            <div class="col-md-4">
+                                <span class="text-muted">Supplier GSTIN:</span>
+                                <code>{{ $snap['party_gstin'] ?? ($purchaseInvoice->supplier->gstin ?? 'N/A') }}</code>
+                                @if(!empty($snap['party_state_code'])) ({{ $snap['party_state_code'] }} - {{ $snap['party_state_name'] }})@endif
+                            </div>
+                            <div class="col-md-4">
+                                <span class="text-muted">Company GSTIN:</span>
+                                <code>{{ $snap['company_gstin'] ?? 'N/A' }}</code>
+                                @if(!empty($snap['company_state_code'])) ({{ $snap['company_state_code'] }} - {{ $snap['company_state_name'] }})@endif
+                            </div>
+                            <div class="col-md-4">
+                                <span class="text-muted">Tax Determination:</span>
+                                <span class="badge {{ $isIgst ? 'bg-info-subtle text-info-emphasis' : 'bg-success-subtle text-success-emphasis' }}">{{ $isIgst ? 'IGST (Inter-State)' : 'CGST + SGST (Intra-State)' }}</span>
+                                @if($isIgst)
+                                    (IGST ₹{{ number_format($snap['igst_amount'] ?? $purchaseInvoice->igst_amount, 2) }})
+                                @else
+                                    (CGST ₹{{ number_format($snap['cgst_amount'] ?? $purchaseInvoice->cgst_amount, 2) }} + SGST ₹{{ number_format($snap['sgst_amount'] ?? $purchaseInvoice->sgst_amount, 2) }})
+                                @endif
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

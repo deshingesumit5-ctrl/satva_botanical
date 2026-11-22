@@ -44,11 +44,19 @@ class WipController extends Controller
 
     public function consume(Request $request, WipRecord $wip)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'consuming_batch_id' => 'required|exists:batches,id',
             'consuming_stage_id' => 'required|exists:stages,id',
             'quantity' => 'required|numeric|min:0.001',
         ]);
+        $validator->after(function ($v) use ($request, $wip) {
+            \App\Rules\UomDecimalPrecision::check(
+                $request->input('quantity'),
+                $wip->uom_id,
+                fn($msg) => $v->errors()->add('quantity', $msg)
+            );
+        });
+        $validated = $validator->validate();
 
         try {
             $this->wipService->consume(

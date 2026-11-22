@@ -63,7 +63,7 @@
                                     <div>{{ $sup->mobile ?? '-' }}</div>
                                     @if($sup->email)<small class="text-muted">{{ $sup->email }}</small>@endif
                                 </td>
-                                <td>{{ \App\Support\IndianStates::labelFor($sup->state) }}</td>
+                                <td>{{ $sup->stateMaster?->display_label ?? ($sup->state ?: '-') }}</td>
                                 <td>
                                     @if($sup->items->count() > 0)
                                         <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">

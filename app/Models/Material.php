@@ -17,6 +17,11 @@ class Material extends Model
         'min_stock' => 'decimal:4',
     ];
 
+    public function category()
+    {
+        return $this->belongsTo(MaterialCategory::class, 'category_id');
+    }
+
     public function baseUom()
     {
         return $this->belongsTo(Uom::class, 'base_uom_id');

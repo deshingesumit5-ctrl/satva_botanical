@@ -19,13 +19,17 @@
     </style>
 </head>
 <body>
+@php
+    $snap = $invoice->tax_snapshot ?? [];
+    $isIgst = ($invoice->tax_type ?? ($snap['tax_type'] ?? '')) === 'IGST';
+@endphp
     <div class="header">
         <table style="width: 100%;">
             <tr>
                 <td>
                     <div class="company-title">{{ $company->company_name ?? 'SATTVA BOTANICAL PVT LTD' }}</div>
                     <div>{{ $company->address ?? 'Plot No. 12, Extraction Industrial Area' }}</div>
-                    <div>GSTIN: {{ $company->gst_number ?? $company->gstin ?? '27ABCDE1234F1Z5' }} | PAN: {{ $company->pan_number ?? $company->pan ?? 'ABCDE1234F' }}</div>
+                    <div>GSTIN: {{ $snap['company_gstin'] ?? ($company->gst_number ?? $company->gstin ?? 'N/A') }}@if(!empty($snap['company_state_code'])) ({{ $snap['company_state_code'] }} - {{ $snap['company_state_name'] }})@endif | PAN: {{ $company->pan_number ?? $company->pan ?? 'ABCDE1234F' }}</div>
                 </td>
                 <td style="text-align: right;">
                     <div class="inv-title">TAX INVOICE</div>
@@ -43,7 +47,10 @@
                 <strong>BILLED TO:</strong><br>
                 <strong>{{ $invoice->customer->name ?? '-' }}</strong><br>
                 {{ $invoice->customer->billing_address ?? '' }}<br>
-                GSTIN: {{ $invoice->customer->gstin ?? 'N/A' }} | PAN: {{ $invoice->customer->pan ?? 'N/A' }}
+                GSTIN: {{ $snap['party_gstin'] ?? ($invoice->customer->gstin ?? 'N/A') }}@if(!empty($snap['party_state_code'])) ({{ $snap['party_state_code'] }} - {{ $snap['party_state_name'] }})@endif | PAN: {{ $invoice->customer->pan ?? 'N/A' }}<br>
+                @if(!empty($snap['place_of_supply_code']))
+                    <strong>Place of Supply:</strong> {{ $snap['place_of_supply_code'] }} - {{ $snap['place_of_supply_state_name'] }}
+                @endif
             </td>
             <td>
                 <strong>DISPATCH DETAILS:</strong><br>
@@ -87,6 +94,21 @@
                 <td style="text-align: right;">Taxable Amount:</td>
                 <td style="text-align: right;">INR {{ number_format($invoice->taxable_amount, 2) }}</td>
             </tr>
+            @if($isIgst)
+                <tr>
+                    <td style="text-align: right;">IGST:</td>
+                    <td style="text-align: right;">INR {{ number_format($snap['igst_amount'] ?? $invoice->igst_amount, 2) }}</td>
+                </tr>
+            @else
+                <tr>
+                    <td style="text-align: right;">CGST:</td>
+                    <td style="text-align: right;">INR {{ number_format($snap['cgst_amount'] ?? $invoice->cgst_amount, 2) }}</td>
+                </tr>
+                <tr>
+                    <td style="text-align: right;">SGST:</td>
+                    <td style="text-align: right;">INR {{ number_format($snap['sgst_amount'] ?? $invoice->sgst_amount, 2) }}</td>
+                </tr>
+            @endif
             <tr>
                 <td style="text-align: right;">Total GST:</td>
                 <td style="text-align: right;">INR {{ number_format($invoice->tax_amount, 2) }}</td>

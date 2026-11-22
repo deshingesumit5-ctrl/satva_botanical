@@ -88,8 +88,8 @@
                     </div>
                     <div class="card-sattva-body p-4">
                         <div class="row g-3">
-                            <div class="col-6"><label class="text-muted small">State</label>
-                                <div class="fw-semibold">{{ \App\Support\IndianStates::labelFor($supplier->state) }}</div>
+                            <div class="col-6"><label class="text-muted small">Address State</label>
+                                <div class="fw-semibold">{{ $supplier->stateMaster?->display_label ?? ($supplier->state ?: '-') }}</div>
                             </div>
                             <div class="col-6"><label class="text-muted small">City / Pincode</label>
                                 <div class="fw-semibold">
@@ -103,6 +103,43 @@
                                 <div class="fw-semibold">{{ $supplier->landmark ?: '-' }}</div>
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <div class="card card-sattva mb-4">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                        <h6 class="mb-0 fw-bold">GST Registrations</h6>
+                        <span class="badge {{ $supplier->gst_registered ? 'bg-success-subtle text-success-emphasis' : 'bg-secondary-subtle text-secondary-emphasis' }}">
+                            {{ $supplier->gst_registered ? 'GST Registered' : 'Unregistered' }}
+                        </span>
+                    </div>
+                    <div class="card-sattva-body p-3">
+                        @if($supplier->gstRegistrations->isNotEmpty())
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>GSTIN</th>
+                                            <th>GST State (Code)</th>
+                                            <th>Status</th>
+                                            <th>Default</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach($supplier->gstRegistrations as $reg)
+                                            <tr>
+                                                <td><code>{{ $reg->gstin }}</code></td>
+                                                <td>{{ $reg->state?->display_label ?? '-' }}</td>
+                                                <td><span class="badge-status badge-status-{{ strtolower($reg->status) }}">{{ $reg->status }}</span></td>
+                                                <td>{!! $reg->is_default ? '<span class="badge bg-success">Default</span>' : '-' !!}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @else
+                            <p class="text-muted small mb-0">No active GST registrations on file.</p>
+                        @endif
                     </div>
                 </div>
 

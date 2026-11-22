@@ -16,18 +16,18 @@ class PermissionService
     public static function getActions(): array
     {
         return config('modules.actions', [
-            'view'     => 'View',
-            'add'      => 'Add',
-            'edit'     => 'Edit',
-            'delete'   => 'Delete',
-            'approve'  => 'Approve',
-            'export'   => 'Export',
-            'reject'   => 'Reject',
-            'hold'     => 'Hold',
-            'resume'   => 'Resume',
-            'rework'   => 'Rework',
-            'print'    => 'Print',
-            'cancel'   => 'Cancel',
+            'view' => 'View',
+            'add' => 'Add',
+            'edit' => 'Edit',
+            'delete' => 'Delete',
+            'approve' => 'Approve',
+            'export' => 'Export',
+            'reject' => 'Reject',
+            'hold' => 'Hold',
+            'resume' => 'Resume',
+            'rework' => 'Rework',
+            'print' => 'Print',
+            'cancel' => 'Cancel',
             'override' => 'Override',
         ]);
     }
@@ -75,7 +75,7 @@ class PermissionService
             $scrKey = $item['screen'];
             if (!isset($matrix[$modKey])) {
                 $matrix[$modKey] = [
-                    'name'    => $item['section'],
+                    'name' => $item['section'],
                     'screens' => [],
                     'actions' => [],
                 ];
@@ -100,7 +100,8 @@ class PermissionService
         foreach (self::getItems() as $item) {
             foreach ($item['actions'] as $action) {
                 $code = "{$item['key']}.{$action}";
-                $name = ucfirst($action) . ' ' . $item['label'];
+                $actionLabel = self::getActions()[$action] ?? ucfirst($action);
+                $name = ($action === 'edit_gst_code') ? $actionLabel : ($actionLabel . ' ' . $item['label']);
 
                 Permission::firstOrCreate(
                     ['code' => $code],
@@ -108,7 +109,7 @@ class PermissionService
                         'module' => $item['module'],
                         'screen' => $item['screen'],
                         'action' => $action,
-                        'name'   => $name,
+                        'name' => $name,
                     ]
                 );
             }
@@ -432,8 +433,8 @@ class PermissionService
                 $act = substr($routeName, strlen('sales.orders.'));
                 return match ($act) {
                     'approve' => ['commercial.orders.approve', 'commercial.orders.edit'],
-                    'cancel'  => ['commercial.orders.cancel', 'commercial.orders.delete', 'commercial.orders.edit'],
-                    default   => 'commercial.orders.' . self::mapResourceAction($act, $method),
+                    'cancel' => ['commercial.orders.cancel', 'commercial.orders.delete', 'commercial.orders.edit'],
+                    default => 'commercial.orders.' . self::mapResourceAction($act, $method),
                 };
             }
             if (str_starts_with($routeName, 'sales.dispatch.')) {

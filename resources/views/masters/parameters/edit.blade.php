@@ -41,8 +41,21 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
                             <label class="form-label">Default UOM</label>
-                            <input type="text" name="uom" class="form-control"
-                                value="{{ old('uom', $parameter->uom ?? $parameter->default_uom) }}">
+                            @php
+                                $currParamUom = old('uom', $parameter->uom ?? $parameter->default_uom);
+                                $matchedParamUom = $uoms->contains(fn($u) => strcasecmp((string) $u->uom_code, (string) $currParamUom) === 0);
+                            @endphp
+                            <select name="uom" class="form-select">
+                                <option value="">None</option>
+                                @if($currParamUom && !$matchedParamUom)
+                                    <option value="{{ $currParamUom }}" selected>{{ $currParamUom }}</option>
+                                @endif
+                                @foreach($uoms as $u)
+                                    <option value="{{ $u->uom_code }}" {{ strcasecmp((string) $currParamUom, (string) $u->uom_code) === 0 ? 'selected' : '' }}>
+                                        {{ $u->display_label }}@if($u->status !== 'Active') (Inactive)@endif
+                                    </option>
+                                @endforeach
+                            </select>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Min Limit</label>

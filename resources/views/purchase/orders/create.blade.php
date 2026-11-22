@@ -47,7 +47,7 @@
                     </div>
                 </div>
 
-                <div class="row g-3 mb-4">
+                <div class="row g-3 mb-3">
                     <div class="col-md-4">
                         <label class="form-label">Payment Terms</label>
                         <input type="text" name="payment_terms" class="form-control" value="Net 30 Days">
@@ -57,6 +57,14 @@
                         <input type="text" name="delivery_terms" class="form-control" placeholder="Door delivery to plant, Certificate of Analysis (CoA) required...">
                     </div>
                 </div>
+
+                @include('components.gst-transaction-fields', [
+                    'direction' => 'purchase',
+                    'partyLabel' => 'Supplier',
+                    'partySelectSelector' => 'select[name="supplier_id"]',
+                    'companyRegistrations' => $companyRegistrations ?? collect(),
+                    'partyRegistrationsByParty' => $supplierRegistrationsByParty ?? [],
+                ])
 
                 <h6 class="fw-bold mb-3 d-flex justify-content-between align-items-center">
                     <span>Order Items & Pricing</span>
@@ -86,11 +94,11 @@
                                             @endforeach
                                         </select>
                                     </td>
-                                    <td><input type="number" step="0.001" name="items[{{ $idx }}][quantity]" class="form-control form-control-sm" value="{{ $prItem->quantity }}" required></td>
+                                    <td><input type="number" step="0.001" name="items[{{ $idx }}][quantity]" data-uom-qty class="form-control form-control-sm" value="{{ $prItem->quantity }}" required></td>
                                     <td>
-                                        <select name="items[{{ $idx }}][uom_id]" class="form-select form-select-sm" required>
+                                        <select name="items[{{ $idx }}][uom_id]" class="form-select form-select-sm uom-select" required>
                                             @foreach($uoms as $u)
-                                                <option value="{{ $u->id }}" {{ $prItem->uom_id == $u->id ? 'selected' : '' }}>{{ $u->name }} ({{ $u->symbol }})</option>
+                                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}" {{ $prItem->uom_id == $u->id ? 'selected' : '' }}>{{ $u->display_label }}</option>
                                             @endforeach
                                         </select>
                                     </td>
@@ -109,11 +117,11 @@
                                             @endforeach
                                         </select>
                                     </td>
-                                    <td><input type="number" step="0.001" name="items[0][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+                                    <td><input type="number" step="0.001" name="items[0][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
                                     <td>
-                                        <select name="items[0][uom_id]" class="form-select form-select-sm" required>
+                                        <select name="items[0][uom_id]" class="form-select form-select-sm uom-select" required>
                                             @foreach($uoms as $u)
-                                                <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                                             @endforeach
                                         </select>
                                     </td>
@@ -149,11 +157,11 @@ function addPoRow() {
                 @endforeach
             </select>
         </td>
-        <td><input type="number" step="0.001" name="items[${poIdx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+        <td><input type="number" step="0.001" name="items[${poIdx}][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
         <td>
-            <select name="items[${poIdx}][uom_id]" class="form-select form-select-sm" required>
+            <select name="items[${poIdx}][uom_id]" class="form-select form-select-sm uom-select" required>
                 @foreach($uoms as $u)
-                    <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                    <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                 @endforeach
             </select>
         </td>

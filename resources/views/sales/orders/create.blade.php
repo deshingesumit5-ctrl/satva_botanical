@@ -39,11 +39,20 @@
                         </div>
                     </div>
 
-                    <div class="mb-4">
+                    <div class="mb-3">
                         <label class="form-label">Payment Terms & Shipping Instructions</label>
                         <input type="text" name="payment_terms" class="form-control" value="{{ old('payment_terms') }}"
                             placeholder="e.g. Net 30 Days, CIF Mumbai Port...">
                     </div>
+
+                    @include('components.gst-transaction-fields', [
+                        'direction' => 'sales',
+                        'partyLabel' => 'Customer',
+                        'partySelectSelector' => 'select[name="customer_id"]',
+                        'companyRegistrations' => $companyRegistrations ?? collect(),
+                        'partyRegistrationsByParty' => $customerRegistrationsByParty ?? [],
+                        'states' => $states ?? collect(),
+                    ])
 
                     <h6 class="fw-bold mb-3 d-flex justify-content-between align-items-center">
                         <span>Order Line Items</span>
@@ -77,12 +86,12 @@
                                             @endforeach
                                         </select>
                                     </td>
-                                    <td><input type="number" step="0.001" min="0.001" name="items[0][quantity]"
+                                    <td><input type="number" step="0.001" min="0.001" name="items[0][quantity]" data-uom-qty
                                             class="form-control form-control-sm" required placeholder="Quantity"></td>
                                     <td>
-                                        <select name="items[0][uom_id]" class="form-select form-select-sm" required>
+                                        <select name="items[0][uom_id]" class="form-select form-select-sm uom-select" required>
                                             @foreach($uoms as $u)
-                                                <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                                             @endforeach
                                         </select>
                                     </td>
@@ -120,6 +129,7 @@
             const taxInput = row ? row.querySelector('input[name$="[tax_percent]"]') : null;
             if (uomId && uomSelect) {
                 uomSelect.value = uomId;
+                if (typeof window.syncUomStepFromSelect === 'function') window.syncUomStepFromSelect(uomSelect);
             }
             if (rateInput && sellingPrice !== null && sellingPrice !== '' && parseFloat(sellingPrice) > 0) {
                 rateInput.value = parseFloat(sellingPrice).toFixed(2);
@@ -147,11 +157,11 @@
                         @endforeach
                     </select>
                 </td>
-                <td><input type="number" step="0.001" min="0.001" name="items[${idx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+                <td><input type="number" step="0.001" min="0.001" name="items[${idx}][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
                 <td>
-                    <select name="items[${idx}][uom_id]" class="form-select form-select-sm" required>
+                    <select name="items[${idx}][uom_id]" class="form-select form-select-sm uom-select" required>
                         @foreach($uoms as $u)
-                            <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                            <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                         @endforeach
                     </select>
                 </td>

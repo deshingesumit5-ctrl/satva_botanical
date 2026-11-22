@@ -54,13 +54,25 @@ class StockTransferController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'stock_lot_id' => 'required|exists:stock_lots,id',
             'to_warehouse_id' => 'required|exists:warehouses,id|different:from_warehouse_id',
             'to_storage_location_id' => 'nullable|exists:storage_locations,id',
             'quantity' => 'required|numeric|min:0.001',
             'reason' => 'required|string|max:255',
         ]);
+        $validator->after(function ($v) use ($request) {
+            if ($request->filled('stock_lot_id')) {
+                $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
+                $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
+                \App\Rules\UomDecimalPrecision::check(
+                    $request->input('quantity'),
+                    $uomId,
+                    fn($msg) => $v->errors()->add('quantity', $msg)
+                );
+            }
+        });
+        $validated = $validator->validate();
 
         $sourceLot = StockLot::findOrFail($validated['stock_lot_id']);
 

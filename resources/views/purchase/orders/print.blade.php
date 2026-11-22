@@ -21,14 +21,18 @@
     </style>
 </head>
 <body>
+@php
+    $snap = $order->tax_snapshot ?? [];
+    $isIgst = ($order->tax_type ?? ($snap['tax_type'] ?? '')) === 'IGST';
+@endphp
     <div class="header">
         <table style="width: 100%;">
             <tr>
                 <td>
                     <div class="company-title">{{ $company->company_name ?? 'SATTVA BOTANICAL PVT LTD' }}</div>
                     <div>{{ $company->address ?? 'Plot No. 12, Extraction Industrial Area' }}</div>
-                    <div>{{ $company->city ?? 'Satara' }}, {{ $company->state ?? 'Maharashtra' }} - {{ $company->pincode ?? '415001' }}</div>
-                    <div>GSTIN: {{ $company->gstin ?? '27ABCDE1234F1Z5' }} | Email: {{ $company->email ?? 'info@sattvabotanical.local' }}</div>
+                    <div>{{ $company->city ?? 'Satara' }}, {{ $company->stateMaster?->state_name ?? ($company->state ?? 'Maharashtra') }} - {{ $company->pincode ?? '415001' }}</div>
+                    <div>GSTIN: {{ $snap['company_gstin'] ?? ($company->gstin ?? 'N/A') }}@if(!empty($snap['company_state_code'])) ({{ $snap['company_state_code'] }} - {{ $snap['company_state_name'] }})@endif | Email: {{ $company->email ?? 'info@sattvabotanical.local' }}</div>
                 </td>
                 <td style="text-align: right;">
                     <div class="po-title">PURCHASE ORDER</div>
@@ -46,8 +50,8 @@
                 <strong>VENDOR / SUPPLIER:</strong><br>
                 <strong>{{ $order->supplier->name ?? '-' }}</strong><br>
                 {{ $order->supplier->address_line ?? '' }}<br>
-                {{ $order->supplier->city ?? '' }}, {{ $order->supplier->state ?? '' }}<br>
-                GSTIN: {{ $order->supplier->gstin ?? 'N/A' }} | PAN: {{ $order->supplier->pan ?? 'N/A' }}<br>
+                {{ $order->supplier->city ?? '' }}, {{ $order->supplier->stateMaster?->display_label ?? ($order->supplier->state ?? '') }}<br>
+                GSTIN: {{ $snap['party_gstin'] ?? ($order->supplier->gstin ?? 'N/A') }}@if(!empty($snap['party_state_code'])) ({{ $snap['party_state_code'] }} - {{ $snap['party_state_name'] }})@endif | PAN: {{ $order->supplier->pan ?? 'N/A' }}<br>
                 Contact: {{ $order->supplier->contact_person ?? '' }} ({{ $order->supplier->mobile ?? '' }})
             </td>
             <td>
@@ -92,6 +96,25 @@
 
     <div class="total-box">
         <table>
+            <tr>
+                <td style="text-align: right;">Taxable Value:</td>
+                <td style="text-align: right;">₹{{ number_format($order->taxable_amount, 2) }}</td>
+            </tr>
+            @if($isIgst)
+                <tr>
+                    <td style="text-align: right;">IGST:</td>
+                    <td style="text-align: right;">₹{{ number_format($snap['igst_amount'] ?? $order->igst_amount, 2) }}</td>
+                </tr>
+            @else
+                <tr>
+                    <td style="text-align: right;">CGST:</td>
+                    <td style="text-align: right;">₹{{ number_format($snap['cgst_amount'] ?? $order->cgst_amount, 2) }}</td>
+                </tr>
+                <tr>
+                    <td style="text-align: right;">SGST:</td>
+                    <td style="text-align: right;">₹{{ number_format($snap['sgst_amount'] ?? $order->sgst_amount, 2) }}</td>
+                </tr>
+            @endif
             <tr>
                 <td style="text-align: right; font-weight: bold; font-size: 13px;">Grand Total (INR):</td>
                 <td style="text-align: right; font-weight: bold; font-size: 14px; color: #0f9f6e;">₹{{ number_format($order->total_amount, 2) }}</td>

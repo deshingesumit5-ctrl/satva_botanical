@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Purchase;
 
 use App\Http\Controllers\Controller;
+use App\Models\CompanyGstRegistration;
 use App\Models\CompanySetting;
 use App\Models\Material;
 use App\Models\Plant;
@@ -10,9 +11,12 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseRequisition;
 use App\Models\Supplier;
+use App\Models\SupplierGstRegistration;
 use App\Models\Uom;
 use App\Services\AuditService;
 use App\Services\DocumentNumberService;
+use App\Services\GstRegistrationManager;
+use App\Services\GstTaxTypeResolver;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,10 +25,12 @@ use Illuminate\Support\Facades\DB;
 class PurchaseOrderController extends Controller
 {
     protected DocumentNumberService $docService;
+    protected GstTaxTypeResolver $gstResolver;
 
-    public function __construct(DocumentNumberService $docService)
+    public function __construct(DocumentNumberService $docService, GstTaxTypeResolver $gstResolver)
     {
         $this->docService = $docService;
+        $this->gstResolver = $gstResolver;
     }
 
     public function index(Request $request)
@@ -58,7 +64,9 @@ class PurchaseOrderController extends Controller
     {
         $suppliers = Supplier::where('status', 'Active')->orderBy('name')->get();
         $plants = Plant::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->with('baseUom')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::where('status', 'Active')->with(['baseUom', 'category'])->orderBy('name')->get()
+            ->filter(fn($m) => $eligibility->canPurchase($m))->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
 
         $fromPr = null;
@@ -66,14 +74,19 @@ class PurchaseOrderController extends Controller
             $fromPr = PurchaseRequisition::with('items.material')->find($prId);
         }
 
-        return view('purchase.orders.create', compact('suppliers', 'plants', 'materials', 'uoms', 'fromPr'));
+        $companyRegistrations = CompanyGstRegistration::with('state')->where('status', 'Active')->orderByDesc('is_default')->orderBy('id')->get();
+        $supplierRegistrationsByParty = GstRegistrationManager::activeRegistrationsMap(SupplierGstRegistration::class, 'supplier_id');
+
+        return view('purchase.orders.create', compact('suppliers', 'plants', 'materials', 'uoms', 'fromPr', 'companyRegistrations', 'supplierRegistrationsByParty'));
     }
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'supplier_id' => 'required|exists:suppliers,id',
             'plant_id' => 'nullable|exists:plants,id',
+            'company_gst_registration_id' => 'nullable|exists:company_gst_registrations,id',
+            'party_gst_registration_id' => 'nullable|exists:supplier_gst_registrations,id',
             'pr_id' => 'nullable|exists:purchase_requisitions,id',
             'purchase_requisition_id' => 'nullable|exists:purchase_requisitions,id',
             'order_date' => 'nullable|date',
@@ -92,23 +105,55 @@ class PurchaseOrderController extends Controller
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.tax_percent' => 'nullable|numeric|min:0|max:100',
         ]);
+        $validator->after(function ($v) use ($request) {
+            $items = (array) $request->input('items', []);
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'quantity', 'uom_id');
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'ordered_qty', 'uom_id');
+            $eligibility = app(\App\Services\EligibilityService::class);
+            $mats = Material::with('category')->whereIn('id', collect($items)->pluck('material_id')->filter())->get()->keyBy('id');
+            foreach ($items as $idx => $row) {
+                $mat = isset($row['material_id']) ? $mats->get($row['material_id']) : null;
+                if ($mat && !$eligibility->canPurchase($mat)) {
+                    $v->errors()->add("items.{$idx}.material_id", "Material '{$mat->name}' is not eligible for Purchase.");
+                }
+            }
+        });
+        $validated = $validator->validate();
+
+        $subtotal = 0;
+        $taxTotal = 0;
+        $lineRates = [];
+        foreach ($validated['items'] as $item) {
+            $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
+            $lineSub = round($qty * (float) $item['unit_price'], 2);
+            $taxRate = (float) ($item['tax_percent'] ?? 0);
+            $lineTax = round($lineSub * ($taxRate / 100), 2);
+
+            $subtotal += $lineSub;
+            $taxTotal += $lineTax;
+            $lineRates[] = ['material_id' => (int) $item['material_id'], 'tax_percent' => $taxRate, 'taxable' => $lineSub, 'tax' => $lineTax];
+        }
+
+        $supplier = Supplier::findOrFail($validated['supplier_id']);
+        try {
+            $gst = $this->gstResolver->resolveForPurchase(
+                !empty($validated['company_gst_registration_id']) ? (int) $validated['company_gst_registration_id'] : null,
+                $supplier,
+                !empty($validated['party_gst_registration_id']) ? (int) $validated['party_gst_registration_id'] : null,
+                $subtotal,
+                $taxTotal,
+                $lineRates
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['_general' => [$e->getMessage()]]], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
+        }
 
         $poNumber = $this->docService->generate('PO');
 
-        $po = DB::transaction(function () use ($validated, $poNumber) {
-            $subtotal = 0;
-            $taxTotal = 0;
-
-            foreach ($validated['items'] as $item) {
-                $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
-                $lineSub = round($qty * (float) $item['unit_price'], 2);
-                $taxRate = (float) ($item['tax_percent'] ?? 0);
-                $lineTax = round($lineSub * ($taxRate / 100), 2);
-
-                $subtotal += $lineSub;
-                $taxTotal += $lineTax;
-            }
-
+        $po = DB::transaction(function () use ($validated, $poNumber, $subtotal, $taxTotal, $gst) {
             $grandTotal = $subtotal + $taxTotal;
             $prId = $validated['pr_id'] ?? $validated['purchase_requisition_id'] ?? null;
             $poDate = $validated['order_date'] ?? now()->toDateString();
@@ -117,13 +162,15 @@ class PurchaseOrderController extends Controller
             $plant = !empty($validated['plant_id']) ? Plant::find($validated['plant_id']) : null;
             $deliveryAddress = $validated['shipping_address'] ?? ($plant ? $plant->name : null);
 
-            $cgst = round($taxTotal / 2, 2);
-            $sgst = round($taxTotal - $cgst, 2);
-
             $order = PurchaseOrder::create([
                 'po_number' => $poNumber,
                 'purchase_requisition_id' => $prId,
                 'supplier_id' => $validated['supplier_id'],
+                'company_gst_registration_id' => $gst['company_gst_registration_id'],
+                'party_gst_registration_id' => $gst['party_gst_registration_id'],
+                'place_of_supply_state_id' => $gst['place_of_supply_state_id'],
+                'tax_type' => $gst['tax_type'],
+                'tax_snapshot' => $gst['snapshot'],
                 'po_date' => $poDate,
                 'expected_delivery_date' => $expectedDelivery,
                 'delivery_address' => $deliveryAddress,
@@ -132,9 +179,9 @@ class PurchaseOrderController extends Controller
                 'subtotal' => $subtotal,
                 'discount_amount' => 0,
                 'taxable_amount' => $subtotal,
-                'cgst_amount' => $cgst,
-                'sgst_amount' => $sgst,
-                'igst_amount' => 0,
+                'cgst_amount' => $gst['cgst_amount'],
+                'sgst_amount' => $gst['sgst_amount'],
+                'igst_amount' => $gst['igst_amount'],
                 'total_amount' => $grandTotal,
                 'status' => 'Draft',
             ]);
@@ -181,12 +228,28 @@ class PurchaseOrderController extends Controller
         }
 
         $order->load('items');
+        $existingMatIds = $order->items->pluck('material_id')->filter()->all();
         $suppliers = Supplier::where('status', 'Active')->orderBy('name')->get();
         $plants = Plant::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->with('baseUom')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with(['baseUom', 'category'])
+            ->where(function ($q) use ($existingMatIds) {
+                $q->where('status', 'Active');
+                if (!empty($existingMatIds)) {
+                    $q->orWhereIn('id', $existingMatIds);
+                }
+            })
+            ->orderBy('name')
+            ->get()
+            ->filter(fn($m) => in_array($m->id, $existingMatIds, true) || $eligibility->canPurchase($m))
+            ->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
+        $companyRegistrations = CompanyGstRegistration::with('state')
+            ->where(fn($q) => $q->where('status', 'Active')->when($order->company_gst_registration_id, fn($sq) => $sq->orWhere('id', $order->company_gst_registration_id)))
+            ->orderByDesc('is_default')->orderBy('id')->get();
+        $supplierRegistrationsByParty = GstRegistrationManager::activeRegistrationsMap(SupplierGstRegistration::class, 'supplier_id', $order->party_gst_registration_id);
 
-        return view('purchase.orders.edit', compact('order', 'suppliers', 'plants', 'materials', 'uoms'));
+        return view('purchase.orders.edit', compact('order', 'suppliers', 'plants', 'materials', 'uoms', 'companyRegistrations', 'supplierRegistrationsByParty'));
     }
 
     public function update(Request $request, PurchaseOrder $order)
@@ -195,9 +258,11 @@ class PurchaseOrderController extends Controller
             return back()->with('error', 'Only Draft orders can be updated.');
         }
 
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'supplier_id' => 'required|exists:suppliers,id',
             'plant_id' => 'nullable|exists:plants,id',
+            'company_gst_registration_id' => 'nullable|exists:company_gst_registrations,id',
+            'party_gst_registration_id' => 'nullable|exists:supplier_gst_registrations,id',
             'order_date' => 'nullable|date',
             'expected_delivery_date' => 'nullable|date',
             'delivery_date' => 'nullable|date',
@@ -212,29 +277,65 @@ class PurchaseOrderController extends Controller
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.tax_percent' => 'nullable|numeric|min:0|max:100',
         ]);
-
-        DB::transaction(function () use ($order, $validated) {
-            $subtotal = 0;
-            $taxTotal = 0;
-
-            foreach ($validated['items'] as $item) {
-                $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
-                $lineSub = round($qty * (float) $item['unit_price'], 2);
-                $taxRate = (float) ($item['tax_percent'] ?? 0);
-                $lineTax = round($lineSub * ($taxRate / 100), 2);
-
-                $subtotal += $lineSub;
-                $taxTotal += $lineTax;
+        $validator->after(function ($v) use ($request, $order) {
+            $items = (array) $request->input('items', []);
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'quantity', 'uom_id');
+            \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'ordered_qty', 'uom_id');
+            $eligibility = app(\App\Services\EligibilityService::class);
+            $existingMatIds = $order->items()->pluck('material_id')->filter()->all();
+            $mats = Material::with('category')->whereIn('id', collect($items)->pluck('material_id')->filter())->get()->keyBy('id');
+            foreach ($items as $idx => $row) {
+                $mat = isset($row['material_id']) ? $mats->get($row['material_id']) : null;
+                if ($mat && !in_array($mat->id, $existingMatIds, true) && !$eligibility->canPurchase($mat)) {
+                    $v->errors()->add("items.{$idx}.material_id", "Material '{$mat->name}' is not eligible for Purchase.");
+                }
             }
+        });
+        $validated = $validator->validate();
 
+        $subtotal = 0;
+        $taxTotal = 0;
+        $lineRates = [];
+        foreach ($validated['items'] as $item) {
+            $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
+            $lineSub = round($qty * (float) $item['unit_price'], 2);
+            $taxRate = (float) ($item['tax_percent'] ?? 0);
+            $lineTax = round($lineSub * ($taxRate / 100), 2);
+
+            $subtotal += $lineSub;
+            $taxTotal += $lineTax;
+            $lineRates[] = ['material_id' => (int) $item['material_id'], 'tax_percent' => $taxRate, 'taxable' => $lineSub, 'tax' => $lineTax];
+        }
+
+        $supplier = Supplier::findOrFail($validated['supplier_id']);
+        try {
+            $gst = $this->gstResolver->resolveForPurchase(
+                !empty($validated['company_gst_registration_id']) ? (int) $validated['company_gst_registration_id'] : $order->company_gst_registration_id,
+                $supplier,
+                !empty($validated['party_gst_registration_id']) ? (int) $validated['party_gst_registration_id'] : null,
+                $subtotal,
+                $taxTotal,
+                $lineRates
+            );
+        } catch (\InvalidArgumentException $e) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage(), 'errors' => ['_general' => [$e->getMessage()]]], 422);
+            }
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        DB::transaction(function () use ($order, $validated, $subtotal, $taxTotal, $gst) {
             $expectedDelivery = $validated['expected_delivery_date'] ?? $validated['delivery_date'] ?? $order->expected_delivery_date;
             $terms = $validated['delivery_terms'] ?? $validated['notes'] ?? null;
             $plant = !empty($validated['plant_id']) ? Plant::find($validated['plant_id']) : null;
-            $cgst = round($taxTotal / 2, 2);
-            $sgst = round($taxTotal - $cgst, 2);
 
             $order->update([
                 'supplier_id' => $validated['supplier_id'],
+                'company_gst_registration_id' => $gst['company_gst_registration_id'],
+                'party_gst_registration_id' => $gst['party_gst_registration_id'],
+                'place_of_supply_state_id' => $gst['place_of_supply_state_id'],
+                'tax_type' => $gst['tax_type'],
+                'tax_snapshot' => $gst['snapshot'],
                 'po_date' => $validated['order_date'] ?? $order->po_date ?? now()->toDateString(),
                 'expected_delivery_date' => $expectedDelivery,
                 'delivery_address' => $plant ? $plant->name : $order->delivery_address,
@@ -242,8 +343,9 @@ class PurchaseOrderController extends Controller
                 'terms_conditions' => $terms,
                 'subtotal' => $subtotal,
                 'taxable_amount' => $subtotal,
-                'cgst_amount' => $cgst,
-                'sgst_amount' => $sgst,
+                'cgst_amount' => $gst['cgst_amount'],
+                'sgst_amount' => $gst['sgst_amount'],
+                'igst_amount' => $gst['igst_amount'],
                 'total_amount' => $subtotal + $taxTotal,
             ]);
 
@@ -299,6 +401,37 @@ class PurchaseOrderController extends Controller
     {
         if ($order->status !== 'Draft') {
             return back()->with('error', 'Only Draft orders can be approved.');
+        }
+
+        if (empty($order->tax_snapshot)) {
+            $order->load(['supplier', 'items']);
+            $lineRates = $order->items->map(fn($it) => [
+                'material_id' => $it->material_id,
+                'tax_percent' => (float) $it->gst_rate,
+                'taxable' => (float) $it->taxable_amount,
+                'tax' => (float) $it->gst_amount,
+            ])->all();
+            $totalTax = (float) $order->cgst_amount + (float) $order->sgst_amount + (float) $order->igst_amount;
+            try {
+                $gst = $this->gstResolver->resolveForPurchase(
+                    $order->company_gst_registration_id,
+                    $order->supplier,
+                    $order->party_gst_registration_id,
+                    (float) $order->taxable_amount,
+                    $totalTax,
+                    $lineRates
+                );
+                $order->company_gst_registration_id = $gst['company_gst_registration_id'];
+                $order->party_gst_registration_id = $gst['party_gst_registration_id'];
+                $order->place_of_supply_state_id = $gst['place_of_supply_state_id'];
+                $order->tax_type = $gst['tax_type'];
+                $order->cgst_amount = $gst['cgst_amount'];
+                $order->sgst_amount = $gst['sgst_amount'];
+                $order->igst_amount = $gst['igst_amount'];
+                $order->tax_snapshot = $gst['snapshot'];
+            } catch (\InvalidArgumentException $e) {
+                return back()->with('error', $e->getMessage());
+            }
         }
 
         $order->status = 'Approved';

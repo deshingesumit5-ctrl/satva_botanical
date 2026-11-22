@@ -75,11 +75,11 @@
                                         @endforeach
                                     </select>
                                 </td>
-                                <td><input type="number" step="0.001" name="items[{{ $idx }}][quantity]" class="form-control form-control-sm" value="{{ $item->quantity }}" required></td>
+                                <td><input type="number" step="0.001" name="items[{{ $idx }}][quantity]" data-uom-qty class="form-control form-control-sm" value="{{ $item->quantity }}" required></td>
                                 <td>
-                                    <select name="items[{{ $idx }}][uom_id]" class="form-select form-select-sm" required>
+                                    <select name="items[{{ $idx }}][uom_id]" class="form-select form-select-sm uom-select" required>
                                         @foreach($uoms as $u)
-                                            <option value="{{ $u->id }}" {{ $item->uom_id == $u->id ? 'selected' : '' }}>{{ $u->name }} ({{ $u->symbol }})</option>
+                                            <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}" {{ $item->uom_id == $u->id ? 'selected' : '' }}>{{ $u->display_label }}</option>
                                         @endforeach
                                     </select>
                                 </td>
@@ -113,11 +113,11 @@ function addPrRow() {
                 @endforeach
             </select>
         </td>
-        <td><input type="number" step="0.001" name="items[${prIdx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+        <td><input type="number" step="0.001" name="items[${prIdx}][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
         <td>
-            <select name="items[${prIdx}][uom_id]" class="form-select form-select-sm" required>
+            <select name="items[${prIdx}][uom_id]" class="form-select form-select-sm uom-select" required>
                 @foreach($uoms as $u)
-                    <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                    <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                 @endforeach
             </select>
         </td>

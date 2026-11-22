@@ -7,10 +7,11 @@ use App\Http\Requests\Masters\StoreSupplierRequest;
 use App\Http\Requests\Masters\UpdateSupplierRequest;
 use App\Models\Material;
 use App\Models\Product;
+use App\Models\StateMaster;
 use App\Models\Supplier;
 use App\Models\SupplierItem;
 use App\Services\AuditService;
-use App\Support\IndianStates;
+use App\Services\GstRegistrationManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -18,7 +19,7 @@ class SupplierController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Supplier::with(['items.material', 'items.product']);
+        $query = Supplier::with(['stateMaster', 'defaultGstRegistration', 'items.material', 'items.product']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -28,7 +29,9 @@ class SupplierController extends Controller
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
                     ->orWhere('state', 'like', "%{$search}%")
-                    ->orWhere('gstin', 'like', "%{$search}%");
+                    ->orWhere('gstin', 'like', "%{$search}%")
+                    ->orWhereHas('stateMaster', fn ($sq) => $sq->where('state_name', 'like', "%{$search}%")->orWhere('gst_state_code', 'like', "%{$search}%"))
+                    ->orWhereHas('gstRegistrations', fn ($gq) => $gq->where('gstin', 'like', "%{$search}%"));
             });
         }
 
@@ -44,18 +47,26 @@ class SupplierController extends Controller
 
     public function create()
     {
-        $indianStates = IndianStates::all();
+        $states = StateMaster::dropdownOptions(null, true);
         $materials = Material::where('status', 'Active')->orderBy('name')->get();
         $products = Product::where('status', 'Active')->orderBy('name')->get();
 
-        return view('masters.suppliers.create', compact('indianStates', 'materials', 'products'));
+        return view('masters.suppliers.create', compact('states', 'materials', 'products'));
     }
 
     public function store(StoreSupplierRequest $request)
     {
         $validated = $request->validated();
         $selectedItems = $validated['products'] ?? [];
-        unset($validated['products']);
+        $regRows = $request->has('gst_registrations') ? (array) $request->input('gst_registrations', []) : null;
+        $gstRegistered = $request->has('gst_registered') ? $request->boolean('gst_registered') : !empty($validated['gstin']);
+        $legacyGstin = $validated['gstin'] ?? null;
+        unset($validated['products'], $validated['gst_registrations']);
+
+        if (!empty($validated['state_id']) && empty($validated['state'])) {
+            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        }
+        $validated['gst_registered'] = $gstRegistered;
 
         if (empty($validated['code'])) {
             $validated['code'] = $this->generateNextSupplierCode();
@@ -64,10 +75,19 @@ class SupplierController extends Controller
             ? round((float) $validated['opening_balance'], 2)
             : 0.00;
 
-        $supplier = DB::transaction(function () use ($validated, $selectedItems) {
+        $supplier = DB::transaction(function () use ($validated, $selectedItems, $regRows, $gstRegistered, $legacyGstin) {
             $supplier = Supplier::create($validated);
             $this->syncSupplierItems($supplier, $selectedItems);
-            AuditService::log('masters', $supplier->code, 'create', null, $supplier->load('items')->toArray(), 'Created supplier');
+            GstRegistrationManager::sync(
+                $supplier,
+                'gstRegistrations',
+                $regRows,
+                $gstRegistered,
+                $legacyGstin,
+                $supplier->state_id,
+                $supplier->address
+            );
+            AuditService::log('masters', $supplier->code, 'create', null, $supplier->load(['items', 'gstRegistrations'])->toArray(), 'Created supplier');
             return $supplier;
         });
 
@@ -76,18 +96,18 @@ class SupplierController extends Controller
 
     public function show(Supplier $supplier)
     {
-        $supplier->load(['purchaseOrders', 'grns', 'items.material', 'items.product']);
+        $supplier->load(['stateMaster', 'gstRegistrations.state', 'purchaseOrders', 'grns', 'items.material', 'items.product']);
         return view('masters.suppliers.show', compact('supplier'));
     }
 
     public function edit(Supplier $supplier)
     {
-        $supplier->load('items');
-        $indianStates = IndianStates::all();
+        $supplier->load(['items', 'stateMaster', 'gstRegistrations.state']);
+        $states = StateMaster::dropdownOptions($supplier->state_id, true);
         $materials = Material::where('status', 'Active')->orderBy('name')->get();
         $products = Product::where('status', 'Active')->orderBy('name')->get();
 
-        return view('masters.suppliers.edit', compact('supplier', 'indianStates', 'materials', 'products'));
+        return view('masters.suppliers.edit', compact('supplier', 'states', 'materials', 'products'));
     }
 
     public function update(UpdateSupplierRequest $request, Supplier $supplier)
@@ -95,7 +115,14 @@ class SupplierController extends Controller
         $validated = $request->validated();
         $hasProducts = array_key_exists('products', $validated) || $request->boolean('has_supplier_form');
         $selectedItems = $validated['products'] ?? [];
-        unset($validated['products']);
+        $regRows = $request->has('gst_registrations') ? (array) $request->input('gst_registrations', []) : null;
+        $gstRegistered = $request->has('gst_registered') ? $request->boolean('gst_registered') : (bool) $supplier->gst_registered;
+        $legacyGstin = $validated['gstin'] ?? null;
+        unset($validated['products'], $validated['gst_registrations']);
+
+        if (!empty($validated['state_id']) && empty($validated['state'])) {
+            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        }
 
         if (array_key_exists('opening_balance', $validated)) {
             $validated['opening_balance'] = $validated['opening_balance'] !== null && $validated['opening_balance'] !== ''
@@ -103,13 +130,22 @@ class SupplierController extends Controller
                 : 0.00;
         }
 
-        DB::transaction(function () use ($supplier, $validated, $selectedItems, $hasProducts) {
-            $old = $supplier->load('items')->toArray();
+        DB::transaction(function () use ($supplier, $validated, $selectedItems, $hasProducts, $regRows, $gstRegistered, $legacyGstin) {
+            $old = $supplier->load(['items', 'gstRegistrations'])->toArray();
             $supplier->update($validated);
             if ($hasProducts) {
                 $this->syncSupplierItems($supplier, $selectedItems);
             }
-            AuditService::log('masters', $supplier->code, 'update', $old, $supplier->fresh('items')->toArray(), 'Updated supplier');
+            GstRegistrationManager::sync(
+                $supplier,
+                'gstRegistrations',
+                $regRows,
+                $gstRegistered,
+                $legacyGstin,
+                $supplier->state_id,
+                $supplier->address
+            );
+            AuditService::log('masters', $supplier->code, 'update', $old, $supplier->fresh(['items', 'gstRegistrations'])->toArray(), 'Updated supplier');
         });
 
         return redirect()->route('masters.suppliers.index')->with('success', "Supplier '{$supplier->name}' updated successfully.");

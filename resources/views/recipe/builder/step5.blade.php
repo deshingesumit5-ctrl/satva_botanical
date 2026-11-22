@@ -39,24 +39,34 @@
                             @forelse($rs->materials as $idx => $m)
                             <tr>
                                 <td>
-                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][direction]" class="form-select form-select-sm" {{ $isReadOnly ? 'disabled' : '' }}>
+                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][direction]" class="form-select form-select-sm recipe-dir-select" onchange="filterRecipeMatOptions(this)" {{ $isReadOnly ? 'disabled' : '' }}>
                                         <option value="input" {{ $m->direction === 'input' ? 'selected' : '' }}>Input (Charged)</option>
                                         <option value="output" {{ $m->direction === 'output' ? 'selected' : '' }}>Output (Yield / Recovered)</option>
                                     </select>
                                 </td>
                                 <td>
-                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][material_id]" class="form-select form-select-sm" {{ $isReadOnly ? 'disabled' : '' }}>
+                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][material_id]" class="form-select form-select-sm recipe-mat-select" {{ $isReadOnly ? 'disabled' : '' }}>
                                         <option value="">None / Intermediate</option>
                                         @foreach($materials as $mat)
-                                            <option value="{{ $mat->id }}" {{ $m->material_id == $mat->id ? 'selected' : '' }}>{{ $mat->name }} ({{ $mat->material_type }})</option>
+                                            @php
+                                                $canConsume = (bool) ($mat->category?->production_consumption_applicable ?? true);
+                                                $canOutput = (bool) ($mat->category?->production_output_applicable ?? false);
+                                                $isEligForRow = ($m->direction === 'output') ? $canOutput : $canConsume;
+                                                $keepSelected = (int) $m->material_id === (int) $mat->id;
+                                            @endphp
+                                            @if($isEligForRow || $keepSelected)
+                                                <option value="{{ $mat->id }}" data-can-consume="{{ $canConsume ? 1 : 0 }}" data-can-output="{{ $canOutput ? 1 : 0 }}" {{ $keepSelected ? 'selected' : '' }}>
+                                                    {{ $mat->name }} ({{ $mat->category?->name ?? $mat->material_type }})
+                                                </option>
+                                            @endif
                                         @endforeach
                                     </select>
                                 </td>
-                                <td><input type="number" step="0.001" name="materials[{{ $rs->id }}][{{ $idx }}][standard_qty]" class="form-control form-control-sm" value="{{ $m->standard_qty }}" {{ $isReadOnly ? 'disabled' : '' }}></td>
+                                <td><input type="number" step="0.001" name="materials[{{ $rs->id }}][{{ $idx }}][standard_qty]" data-uom-qty class="form-control form-control-sm" value="{{ $m->standard_qty }}" {{ $isReadOnly ? 'disabled' : '' }}></td>
                                 <td>
-                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][uom_id]" class="form-select form-select-sm" {{ $isReadOnly ? 'disabled' : '' }}>
+                                    <select name="materials[{{ $rs->id }}][{{ $idx }}][uom_id]" class="form-select form-select-sm uom-select" {{ $isReadOnly ? 'disabled' : '' }}>
                                         @foreach($uoms as $u)
-                                            <option value="{{ $u->id }}" {{ $m->uom_id == $u->id ? 'selected' : '' }}>{{ $u->name }} ({{ $u->symbol }})</option>
+                                            <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}" {{ $m->uom_id == $u->id ? 'selected' : '' }}>{{ $u->display_label }}</option>
                                         @endforeach
                                     </select>
                                 </td>
@@ -97,24 +107,24 @@ function addMaterialRow(rsId) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
         <td>
-            <select name="materials[${rsId}][${idx}][direction]" class="form-select form-select-sm">
+            <select name="materials[${rsId}][${idx}][direction]" class="form-select form-select-sm recipe-dir-select" onchange="filterRecipeMatOptions(this)">
                 <option value="input">Input (Charged)</option>
                 <option value="output">Output (Yield / Recovered)</option>
             </select>
         </td>
         <td>
-            <select name="materials[${rsId}][${idx}][material_id]" class="form-select form-select-sm">
+            <select name="materials[${rsId}][${idx}][material_id]" class="form-select form-select-sm recipe-mat-select">
                 <option value="">None / Intermediate</option>
                 @foreach($materials as $mat)
-                    <option value="{{ $mat->id }}">{{ $mat->name }} ({{ $mat->material_type }})</option>
+                    <option value="{{ $mat->id }}" data-can-consume="{{ ($mat->category?->production_consumption_applicable ?? true) ? 1 : 0 }}" data-can-output="{{ ($mat->category?->production_output_applicable ?? false) ? 1 : 0 }}">{{ $mat->name }} ({{ $mat->category?->name ?? $mat->material_type }})</option>
                 @endforeach
             </select>
         </td>
-        <td><input type="number" step="0.001" name="materials[${rsId}][${idx}][standard_qty]" class="form-control form-control-sm" value="100.000"></td>
+        <td><input type="number" step="0.001" name="materials[${rsId}][${idx}][standard_qty]" data-uom-qty class="form-control form-control-sm" value="100"></td>
         <td>
-            <select name="materials[${rsId}][${idx}][uom_id]" class="form-select form-select-sm">
+            <select name="materials[${rsId}][${idx}][uom_id]" class="form-select form-select-sm uom-select">
                 @foreach($uoms as $u)
-                    <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                    <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                 @endforeach
             </select>
         </td>
@@ -122,6 +132,28 @@ function addMaterialRow(rsId) {
         <td class="text-end"><button type="button" class="btn btn-sm btn-icon btn-outline-danger" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
     `;
     tbody.appendChild(tr);
+    filterRecipeMatOptions(tr.querySelector('.recipe-dir-select'));
 }
+
+function filterRecipeMatOptions(dirSelect) {
+    if (!dirSelect) return;
+    const row = dirSelect.closest('tr');
+    const matSelect = row ? row.querySelector('.recipe-mat-select') : null;
+    if (!matSelect) return;
+    const isOutput = dirSelect.value === 'output';
+    Array.from(matSelect.options).forEach(function (opt) {
+        if (!opt.value) {
+            opt.hidden = false;
+            return;
+        }
+        const allowed = isOutput ? opt.dataset.canOutput === '1' : opt.dataset.canConsume === '1';
+        opt.hidden = !allowed && !opt.selected;
+        opt.disabled = !allowed && !opt.selected;
+    });
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.recipe-dir-select').forEach(filterRecipeMatOptions);
+});
 </script>
 @endsection

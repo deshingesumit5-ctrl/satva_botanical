@@ -38,6 +38,18 @@
                     | Balance Due: <strong class="text-danger">₹{{ number_format($invoice->balance_amount, 2) }}</strong>
                 </span>
             </div>
+            @php
+                $snap = $invoice->tax_snapshot ?? [];
+                $isIgst = ($invoice->tax_type ?? ($snap['tax_type'] ?? '')) === 'IGST';
+            @endphp
+            @if(!empty($snap) || $invoice->tax_type)
+                <div class="border-bottom bg-light-subtle px-4 py-2 small d-flex flex-wrap gap-4">
+                    <div><span class="text-muted">Company GSTIN:</span> <code>{{ $snap['company_gstin'] ?? '-' }}</code> @if(!empty($snap['company_state_code']))({{ $snap['company_state_code'] }} - {{ $snap['company_state_name'] }})@endif</div>
+                    <div><span class="text-muted">Customer GSTIN:</span> <code>{{ $snap['party_gstin'] ?? ($invoice->customer->gstin ?? '-') }}</code> @if(!empty($snap['party_state_code']))({{ $snap['party_state_code'] }} - {{ $snap['party_state_name'] }})@endif</div>
+                    <div><span class="text-muted">Place of Supply:</span> <strong>{{ !empty($snap['place_of_supply_code']) ? ($snap['place_of_supply_code'] . ' - ' . $snap['place_of_supply_state_name']) : '-' }}</strong></div>
+                    <div><span class="text-muted">Tax Type:</span> <span class="badge {{ $isIgst ? 'bg-info-subtle text-info-emphasis' : 'bg-success-subtle text-success-emphasis' }}">{{ $isIgst ? 'IGST (Inter-State)' : 'CGST + SGST (Intra-State)' }}</span></div>
+                </div>
+            @endif
             <div class="card-sattva-body p-4">
                 <div class="table-responsive">
                     <table class="table table-bordered align-middle mb-0">
@@ -68,6 +80,21 @@
                                 <td colspan="5" class="text-end">Taxable Subtotal:</td>
                                 <td class="text-end fw-semibold">₹{{ number_format($invoice->taxable_amount, 2) }}</td>
                             </tr>
+                            @if($isIgst)
+                                <tr>
+                                    <td colspan="5" class="text-end">IGST:</td>
+                                    <td class="text-end fw-semibold">₹{{ number_format($snap['igst_amount'] ?? $invoice->igst_amount, 2) }}</td>
+                                </tr>
+                            @else
+                                <tr>
+                                    <td colspan="5" class="text-end">CGST:</td>
+                                    <td class="text-end fw-semibold">₹{{ number_format($snap['cgst_amount'] ?? $invoice->cgst_amount, 2) }}</td>
+                                </tr>
+                                <tr>
+                                    <td colspan="5" class="text-end">SGST:</td>
+                                    <td class="text-end fw-semibold">₹{{ number_format($snap['sgst_amount'] ?? $invoice->sgst_amount, 2) }}</td>
+                                </tr>
+                            @endif
                             <tr>
                                 <td colspan="5" class="text-end">GST Total:</td>
                                 <td class="text-end fw-semibold">₹{{ number_format($invoice->tax_amount, 2) }}</td>

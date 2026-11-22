@@ -49,15 +49,33 @@
                         </div>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label">Standard Min</label>
                             <input type="number" step="0.001" name="standard_min" class="form-control"
                                 value="{{ old('standard_min', $qcTest->standard_min) }}">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label">Standard Max</label>
                             <input type="number" step="0.001" name="standard_max" class="form-control"
                                 value="{{ old('standard_max', $qcTest->standard_max) }}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">UOM</label>
+                            @php
+                                $currQcUom = old('uom', $qcTest->uom);
+                                $matchedQcUom = $uoms->contains(fn($u) => strcasecmp((string) $u->uom_code, (string) $currQcUom) === 0);
+                            @endphp
+                            <select name="uom" class="form-select">
+                                <option value="">None</option>
+                                @if($currQcUom && !$matchedQcUom)
+                                    <option value="{{ $currQcUom }}" selected>{{ $currQcUom }}</option>
+                                @endif
+                                @foreach($uoms as $u)
+                                    <option value="{{ $u->uom_code }}" {{ strcasecmp((string) $currQcUom, (string) $u->uom_code) === 0 ? 'selected' : '' }}>
+                                        {{ $u->display_label }}@if($u->status !== 'Active') (Inactive)@endif
+                                    </option>
+                                @endforeach
+                            </select>
                         </div>
                     </div>
                     <div class="row g-2 mb-4">

@@ -2,28 +2,36 @@
 @section('title', 'Unit of Measurement (UOM) Master')
 @section('content')
     <div class="container-fluid px-0">
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
             <div>
                 <h2 class="page-title">Unit of Measurement (UOM)</h2>
-                <p class="page-subtitle">Configure standard units, symbols, decimal precision and stock measurement flags.
-                </p>
+                <p class="page-subtitle">Configure standard units, codes, classification types, and decimal precision.</p>
             </div>
-            <button type="button" class="btn btn-primary-sattva" data-bs-toggle="modal" data-bs-target="#addUomModal">
-                <i class="bi bi-plus-lg me-1"></i> Add UOM
-            </button>
+            <a href="{{ route('masters.uoms.create') }}" class="btn btn-primary-sattva">
+                <i class="bi bi-plus-lg me-1"></i> Add New UOM
+            </a>
         </div>
 
         <div class="card card-sattva mb-4">
             <div class="card-sattva-body p-3">
                 <form action="{{ route('masters.uoms.index') }}" method="GET" class="row g-2 align-items-center">
-                    <div class="col-md-6"><input type="text" name="search" value="{{ request('search') }}"
-                            class="form-control" placeholder="Search UOM name, symbol..."></div>
+                    <div class="col-md-4">
+                        <input type="text" name="search" value="{{ request('search') }}" class="form-control"
+                            placeholder="Search by UOM name or code...">
+                    </div>
                     <div class="col-md-3">
+                        <select name="uom_type" class="form-select">
+                            <option value="">All UOM Types</option>
+                            @foreach($uomTypes as $type)
+                                <option value="{{ $type }}" {{ request('uom_type') === $type ? 'selected' : '' }}>{{ $type }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-2">
                         <select name="status" class="form-select">
                             <option value="">All Status</option>
                             <option value="Active" {{ request('status') === 'Active' ? 'selected' : '' }}>Active</option>
-                            <option value="Inactive" {{ request('status') === 'Inactive' ? 'selected' : '' }}>Inactive
-                            </option>
+                            <option value="Inactive" {{ request('status') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
                         </select>
                     </div>
                     <div class="col-md-3 d-flex gap-2">
@@ -36,51 +44,67 @@
 
         <div class="card card-sattva">
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
+                <table class="table table-hover align-middle mb-0 table-responsive-cards">
                     <thead class="table-light">
                         <tr>
-                            <th width="60">#</th>
                             <th>UOM Name</th>
-                            <th>Symbol</th>
-                            <th>Decimals</th>
-                            <th>Stock Unit</th>
+                            <th>UOM Code</th>
+                            <th>UOM Type</th>
+                            <th>Decimal Precision</th>
+                            <th>Description</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="160" class="text-end">Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($uoms as $idx => $uom)
+                        @forelse($uoms as $uom)
+                            @php $isUsed = isset($usedIds[$uom->id]); @endphp
                             <tr>
-                                <td>{{ $uoms->firstItem() + $idx }}</td>
-                                <td class="fw-semibold text-dark">{{ $uom->name }}</td>
-                                <td><span class="badge bg-light text-dark border">{{ $uom->symbol }}</span></td>
-                                <td>{{ $uom->decimal_places ?? 2 }}</td>
-                                <td>
-                                    @if($uom->is_stock_unit)
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle"><i
-                                                class="bi bi-check-circle me-1"></i>Yes</span>
-                                    @else
-                                        <span class="badge bg-light text-muted border">No</span>
+                                <td data-label="UOM Name" class="fw-semibold text-dark">{{ $uom->uom_name }}</td>
+                                <td data-label="UOM Code">
+                                    <span class="badge bg-light text-dark border">{{ $uom->uom_code }}</span>
+                                </td>
+                                <td data-label="UOM Type">
+                                    <span class="text-dark">{{ $uom->resolved_uom_type }}</span>
+                                    @if(!$uom->is_stock_unit)
+                                        <small class="d-block text-muted">Process Unit</small>
                                     @endif
                                 </td>
-                                <td>
-                                    <form action="{{ route('masters.uoms.toggle-status', $uom) }}" method="POST"
-                                        class="d-inline">
+                                <td data-label="Decimal Precision">
+                                    {{ $precisionOptions[(int) ($uom->decimal_precision ?? 2)] ?? $uom->decimal_precision }}
+                                </td>
+                                <td data-label="Description" class="text-muted small">
+                                    {{ \Illuminate\Support\Str::limit($uom->description ?: '-', 50) }}
+                                </td>
+                                <td data-label="Status">
+                                    <span class="badge-status badge-status-{{ strtolower($uom->status) }}">{{ $uom->status }}</span>
+                                </td>
+                                <td data-label="Action" class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-sm btn-icon btn-outline-secondary me-1"
+                                        title="View" onclick="openUomViewModal('{{ route('masters.uoms.show', $uom) }}')">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                    <a href="{{ route('masters.uoms.edit', $uom) }}"
+                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                    <form action="{{ route('masters.uoms.toggle-status', $uom) }}" method="POST" class="d-inline">
                                         @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Do you want to toggle status for {{ $uom->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($uom->status) }}">{{ $uom->status }}</span>
+                                        @php $nextAction = $uom->status === 'Active' ? 'deactivate' : 'activate'; @endphp
+                                        <button type="button"
+                                            class="btn btn-sm btn-icon {{ $uom->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }} me-1"
+                                            title="{{ ucfirst($nextAction) }}"
+                                            onclick="confirmAction('Do you want to {{ $nextAction }} UOM {{ addslashes($uom->uom_name) }}?', this.closest('form'))">
+                                            <i class="bi {{ $uom->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
                                         </button>
                                     </form>
-                                </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.uoms.edit', $uom) }}"
-                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit"><i
-                                            class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.uoms.destroy', $uom) }}" data-name="{{ $uom->name }}"
-                                        title="Delete"><i class="bi bi-trash"></i></button>
+                                    @if(!$isUsed)
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.uoms.destroy', $uom) }}"
+                                            data-name="{{ $uom->uom_name }}" title="Delete">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    @endif
                                 </td>
                             </tr>
                         @empty
@@ -101,47 +125,53 @@
         </div>
     </div>
 
-    <div class="modal fade" id="addUomModal" tabindex="-1">
-        <div class="modal-dialog">
-            <form action="{{ route('masters.uoms.store') }}" method="POST" class="modal-content">
-                @csrf
+    <div class="modal fade" id="viewUomModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold">Add New UOM</h5>
+                    <h5 class="modal-title fw-bold">View UOM</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body">
-                    <div class="mb-3">
-                        <label class="form-label required">UOM Name</label>
-                        <input type="text" name="name" class="form-control" required placeholder="e.g. Kilogram">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label required">Symbol / Abbreviation</label>
-                        <input type="text" name="symbol" class="form-control" required placeholder="e.g. kg">
-                    </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Decimal Places</label>
-                            <input type="number" name="decimal_places" class="form-control" value="2" min="0" max="6">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Status</label>
-                            <select name="status" class="form-select">
-                                <option value="Active">Active</option>
-                                <option value="Inactive">Inactive</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-check form-switch mt-2">
-                        <input class="form-check-input" type="checkbox" name="is_stock_unit" value="1" id="isStockUnit"
-                            checked>
-                        <label class="form-check-label" for="isStockUnit">Allow as Primary Stock Unit</label>
-                    </div>
+                <div class="modal-body" id="viewUomModalBody">
+                    <div class="text-center py-4 text-muted">Loading...</div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary-sattva">Save UOM</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
-            </form>
+            </div>
         </div>
     </div>
+
+    <script>
+        function openUomViewModal(url) {
+            const modalEl = document.getElementById('viewUomModal');
+            const bodyEl = document.getElementById('viewUomModalBody');
+            bodyEl.innerHTML = '<div class="text-center py-4 text-muted">Loading...</div>';
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+
+            fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(res => res.json())
+                .then(data => {
+                    const usageItems = Object.entries(data.usage_breakdown || {})
+                        .map(([k, v]) => `<span class="badge bg-warning-subtle text-warning-emphasis border me-1">${k}: ${v}</span>`)
+                        .join('');
+                    bodyEl.innerHTML = `
+                        <div class="row g-3">
+                            <div class="col-6"><small class="text-muted d-block">UOM Name</small><strong>${data.uom_name || '-'}</strong></div>
+                            <div class="col-6"><small class="text-muted d-block">UOM Code</small><span class="badge bg-light text-dark border">${data.uom_code || '-'}</span></div>
+                            <div class="col-6"><small class="text-muted d-block">UOM Type</small><strong>${data.uom_type || '-'}</strong></div>
+                            <div class="col-6"><small class="text-muted d-block">Decimal Precision</small><strong>${data.precision_label ?? data.decimal_precision}</strong></div>
+                            <div class="col-6"><small class="text-muted d-block">Eligibility</small><strong>${data.eligibility_label || '-'}</strong></div>
+                            <div class="col-6"><small class="text-muted d-block">Status</small><span class="badge-status badge-status-${(data.status || '').toLowerCase()}">${data.status || '-'}</span></div>
+                            <div class="col-12"><small class="text-muted d-block">Description</small><div>${data.description || '-'}</div></div>
+                            <div class="col-12"><small class="text-muted d-block">Usage Status</small><div>${usageItems || '<span class="text-muted small">Not referenced by any record</span>'}</div></div>
+                        </div>
+                    `;
+                })
+                .catch(() => {
+                    bodyEl.innerHTML = '<div class="text-danger">Unable to load UOM details.</div>';
+                });
+        }
+    </script>
 @endsection

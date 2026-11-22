@@ -84,6 +84,14 @@ class StoreProductRequest extends FormRequest
     {
         $validator->after(function (Validator $v) {
             $qty = (float) $this->input('opening_quantity', 0);
+            if ($this->filled('opening_quantity') && $qty > 0 && $this->filled('base_uom_id')) {
+                \App\Rules\UomDecimalPrecision::check(
+                    $this->input('opening_quantity'),
+                    $this->input('base_uom_id'),
+                    fn($msg) => $v->errors()->add('opening_quantity', $msg),
+                    'Opening Quantity'
+                );
+            }
             if ($qty > 0) {
                 $whType = Product::resolveWarehouseType($this->input('product_type'));
                 $resolvedWhId = $whType

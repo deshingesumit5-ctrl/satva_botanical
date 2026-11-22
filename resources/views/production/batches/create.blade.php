@@ -53,13 +53,13 @@
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Planned Batch Size</label>
-                        <input type="number" step="0.01" name="planned_quantity" class="form-control" required placeholder="e.g. 1000">
+                        <input type="number" step="0.01" name="planned_quantity" id="batchPlannedQty" data-uom-qty class="form-control" required placeholder="e.g. 1000">
                     </div>
                     <div class="col-md-3">
                         <label class="form-label required">Batch UOM</label>
-                        <select name="uom_id" class="form-select" required>
+                        <select name="uom_id" class="form-select uom-select" data-uom-step-target="#batchPlannedQty" required>
                             @foreach($uoms as $u)
-                                <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                             @endforeach
                         </select>
                     </div>

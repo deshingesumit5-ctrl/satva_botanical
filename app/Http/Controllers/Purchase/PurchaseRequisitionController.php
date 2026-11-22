@@ -33,7 +33,7 @@ class PurchaseRequisitionController extends Controller
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
                 $q->where('pr_number', 'like', "%{$search}%")
-                  ->orWhere('reason', 'like', "%{$search}%");
+                    ->orWhere('reason', 'like', "%{$search}%");
             });
         }
 
@@ -50,7 +50,9 @@ class PurchaseRequisitionController extends Controller
     {
         $plants = Plant::where('status', 'Active')->get();
         $departments = Department::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->with('baseUom')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::where('status', 'Active')->with(['baseUom', 'category'])->orderBy('name')->get()
+            ->filter(fn($m) => $eligibility->canPurchase($m))->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
 
         return view('purchase.requisitions.create', compact('plants', 'departments', 'materials', 'uoms'));
@@ -58,7 +60,7 @@ class PurchaseRequisitionController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'plant_id' => 'nullable|exists:plants,id',
             'department_id' => 'required|exists:departments,id',
             'required_by_date' => 'required|date',
@@ -71,6 +73,19 @@ class PurchaseRequisitionController extends Controller
             'items.*.required_date' => 'nullable|date',
             'items.*.remarks' => 'nullable|string',
         ]);
+        $validator->after(function ($v) use ($request) {
+            \App\Rules\UomDecimalPrecision::validateLines($v, (array) $request->input('items', []), 'items', 'quantity', 'uom_id');
+            $eligibility = app(\App\Services\EligibilityService::class);
+            $items = (array) $request->input('items', []);
+            $mats = Material::with('category')->whereIn('id', collect($items)->pluck('material_id')->filter())->get()->keyBy('id');
+            foreach ($items as $idx => $row) {
+                $mat = isset($row['material_id']) ? $mats->get($row['material_id']) : null;
+                if ($mat && !$eligibility->canPurchase($mat)) {
+                    $v->errors()->add("items.{$idx}.material_id", "Material '{$mat->name}' is not eligible for Purchase.");
+                }
+            }
+        });
+        $validated = $validator->validate();
 
         $prNumber = $this->docService->generate('PR');
 
@@ -116,9 +131,21 @@ class PurchaseRequisitionController extends Controller
         }
 
         $requisition->load('items');
+        $existingMatIds = $requisition->items->pluck('material_id')->filter()->all();
         $plants = Plant::where('status', 'Active')->get();
         $departments = Department::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->with('baseUom')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with(['baseUom', 'category'])
+            ->where(function ($q) use ($existingMatIds) {
+                $q->where('status', 'Active');
+                if (!empty($existingMatIds)) {
+                    $q->orWhereIn('id', $existingMatIds);
+                }
+            })
+            ->orderBy('name')
+            ->get()
+            ->filter(fn($m) => in_array($m->id, $existingMatIds, true) || $eligibility->canPurchase($m))
+            ->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
 
         return view('purchase.requisitions.edit', compact('requisition', 'plants', 'departments', 'materials', 'uoms'));
@@ -130,7 +157,7 @@ class PurchaseRequisitionController extends Controller
             return back()->with('error', 'Only Draft or Rejected requisitions can be updated.');
         }
 
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'plant_id' => 'nullable|exists:plants,id',
             'department_id' => 'required|exists:departments,id',
             'required_by_date' => 'required|date',
@@ -143,6 +170,20 @@ class PurchaseRequisitionController extends Controller
             'items.*.required_date' => 'nullable|date',
             'items.*.remarks' => 'nullable|string',
         ]);
+        $validator->after(function ($v) use ($request, $requisition) {
+            \App\Rules\UomDecimalPrecision::validateLines($v, (array) $request->input('items', []), 'items', 'quantity', 'uom_id');
+            $eligibility = app(\App\Services\EligibilityService::class);
+            $items = (array) $request->input('items', []);
+            $existingMatIds = $requisition->items()->pluck('material_id')->filter()->all();
+            $mats = Material::with('category')->whereIn('id', collect($items)->pluck('material_id')->filter())->get()->keyBy('id');
+            foreach ($items as $idx => $row) {
+                $mat = isset($row['material_id']) ? $mats->get($row['material_id']) : null;
+                if ($mat && !in_array($mat->id, $existingMatIds, true) && !$eligibility->canPurchase($mat)) {
+                    $v->errors()->add("items.{$idx}.material_id", "Material '{$mat->name}' is not eligible for Purchase.");
+                }
+            }
+        });
+        $validated = $validator->validate();
 
         DB::transaction(function () use ($requisition, $validated) {
             $requisition->update([

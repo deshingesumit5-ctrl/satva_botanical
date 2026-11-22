@@ -53,12 +53,24 @@ class StockAdjustmentController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'stock_lot_id' => 'required|exists:stock_lots,id',
             'adjustment_type' => 'required|in:Add,Subtract',
             'quantity' => 'required|numeric|min:0.001',
             'reason' => 'required|string|max:255',
         ]);
+        $validator->after(function ($v) use ($request) {
+            if ($request->filled('stock_lot_id')) {
+                $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
+                $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
+                \App\Rules\UomDecimalPrecision::check(
+                    $request->input('quantity'),
+                    $uomId,
+                    fn($msg) => $v->errors()->add('quantity', $msg)
+                );
+            }
+        });
+        $validated = $validator->validate();
 
         $lot = StockLot::findOrFail($validated['stock_lot_id']);
         $adjNumber = $this->docService->generate('ADJUSTMENT');

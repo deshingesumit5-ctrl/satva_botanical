@@ -191,8 +191,9 @@ class StageRequirementEvaluator
                 $recordedInputs = 0;
                 $missingMaterials = [];
 
+                $eligibility = app(EligibilityService::class);
                 foreach ($mandatoryInputs as $inp) {
-                    $requiresLot = (bool) ($inp->lot_tracking ?? true) && ($inp->material?->lot_tracking ?? true);
+                    $requiresLot = $inp->material ? $eligibility->isInventoryItem($inp->material) : true;
                     $matRows = $consumptions->where('material_id', $inp->material_id);
                     $validQtySum = (float) $matRows->filter(function ($row) use ($requiresLot) {
                         if ((float) $row->actual_consumed_qty <= 0) {

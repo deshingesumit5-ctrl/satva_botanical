@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
 use App\Models\Parameter;
+use App\Models\Uom;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
 
@@ -31,8 +32,9 @@ class ParameterController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $parameters = $query->latest()->paginate($perPage)->withQueryString();
+        $uoms = Uom::dropdownOptions(false);
 
-        return view('masters.parameters.index', compact('parameters'));
+        return view('masters.parameters.index', compact('parameters', 'uoms'));
     }
 
     public function store(Request $request)
@@ -70,7 +72,11 @@ class ParameterController extends Controller
         if (request()->wantsJson()) {
             return response()->json($parameter);
         }
-        return view('masters.parameters.edit', compact('parameter'));
+        $existingUomId = $parameter->uom
+            ? Uom::whereRaw('LOWER(TRIM(uom_code)) = ?', [mb_strtolower(trim((string) $parameter->uom))])->value('id')
+            : null;
+        $uoms = Uom::dropdownOptions(false, $existingUomId);
+        return view('masters.parameters.edit', compact('parameter', 'uoms'));
     }
 
     public function update(Request $request, Parameter $parameter)

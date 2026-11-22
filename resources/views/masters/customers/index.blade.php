@@ -44,6 +44,7 @@
                             <th>Customer Name</th>
                             <th>Contact Person</th>
                             <th>Mobile / Email</th>
+                            <th>Address State</th>
                             <th>GSTIN</th>
                             <th>Credit Limit</th>
                             <th>Status</th>
@@ -61,6 +62,7 @@
                                     <div>{{ $cust->mobile ?? '-' }}</div>
                                     <small class="text-muted">{{ $cust->email }}</small>
                                 </td>
+                                <td>{{ $cust->stateMaster?->display_label ?? ($cust->state ?: '-') }}</td>
                                 <td><code>{{ $cust->gstin ?? '-' }}</code></td>
                                 <td>₹{{ number_format($cust->credit_limit ?? 0, 2) }}</td>
                                 <td>
@@ -86,7 +88,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9" class="text-center py-4 text-muted">No customers found.</td>
+                                <td colspan="10" class="text-center py-4 text-muted">No customers found.</td>
                             </tr>
                         @endforelse
                     </tbody>

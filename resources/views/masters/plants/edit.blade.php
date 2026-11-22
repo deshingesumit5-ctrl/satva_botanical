@@ -28,6 +28,28 @@
                         <input type="text" name="gstin" class="form-control" value="{{ old('gstin', $plant->gstin) }}">
                     </div>
                 </div>
+                @php
+                    $isSpecialPlant = $plant->state_id && (($states ?? collect())->firstWhere('id', (int) $plant->state_id)?->state_type === 'SPECIAL_REFERENCE');
+                @endphp
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <label class="form-label mb-1">State</label>
+                        <div class="form-check mb-1">
+                            <input class="form-check-input state-special-toggle" type="checkbox" id="plantSpecialToggle"
+                                data-target-select="#plantEditStateSelect" {{ $isSpecialPlant ? 'checked' : '' }}>
+                            <label class="form-check-label small text-muted" for="plantSpecialToggle">Special ref</label>
+                        </div>
+                    </div>
+                    <select name="state_id" id="plantEditStateSelect" class="form-select">
+                        <option value="">Select State</option>
+                        @foreach($states ?? [] as $st)
+                            <option value="{{ $st->id }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
+                                {{ (string) old('state_id', $plant->state_id) === (string) $st->id ? 'selected' : '' }}>
+                                {{ $st->display_label }}@if($st->status !== 'Active') (Inactive)@endif
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
                 <div class="mb-3">
                     <label class="form-label">Address</label>
                     <textarea name="address" class="form-control" rows="2">{{ old('address', $plant->address) }}</textarea>

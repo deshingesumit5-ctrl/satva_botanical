@@ -446,10 +446,14 @@ class ProductionExecutionController extends Controller
         $cards = [];
         $coveredMaterialIds = [];
 
+        $eligibility = app(\App\Services\EligibilityService::class);
+
         foreach ($recipeInputs as $rm) {
             if (!$rm->material_id) {
                 continue;
             }
+            $rm->material?->loadMissing('category');
+            $isInv = $rm->material ? $eligibility->isInventoryItem($rm->material) : true;
             $coveredMaterialIds[] = (int) $rm->material_id;
 
             if ($rm->quantity_basis === 'Percentage') {
@@ -482,6 +486,7 @@ class ProductionExecutionController extends Controller
                 'planned_qty_formatted' => $this->stockService->formatQty($plannedQty),
                 'pre_allocated_qty' => $preAllocatedQty,
                 'is_mandatory' => (bool) $rm->is_mandatory,
+                'is_inventory_item' => $isInv,
                 'multiple_lot_support' => (bool) ($rm->multiple_lot_support ?? true),
                 'rows' => $rows,
             ];
@@ -646,19 +651,22 @@ class ProductionExecutionController extends Controller
                     throw new RuntimeException('Allocation quantity cannot be negative.');
                 }
 
-                // If user entered a quantity > 0 without selecting a lot
-                if (!$lotId && $qty > 0) {
-                    $matName = Material::where('id', $materialId)->value('name') ?? 'Material';
+                $matModel = Material::with('category')->find($materialId);
+                $isInventoryItem = $matModel ? app(\App\Services\EligibilityService::class)->isInventoryItem($matModel) : true;
+
+                // If user entered a quantity > 0 without selecting a lot (required for inventory items only)
+                if ($isInventoryItem && !$lotId && $qty > 0) {
+                    $matName = $matModel?->name ?? 'Material';
                     throw new RuntimeException("Please select a Lot Number for {$matName} before allocating quantity.");
                 }
 
                 // If user selected a lot and clicked Submit Stage with zero/empty qty
-                if ($isSubmitting && $lotId && $qty <= 0) {
+                if ($isSubmitting && $isInventoryItem && $lotId && $qty <= 0) {
                     $lotNo = StockLot::where('id', $lotId)->value('lot_number') ?? "#{$lotId}";
                     throw new RuntimeException("Allocation quantity must be greater than zero for selected lot {$lotNo}.");
                 }
 
-                if ($lotId && $qty > 0) {
+                if ($isInventoryItem && $lotId && $qty > 0) {
                     if (!isset($requestedQtyByLot[$lotId])) {
                         $requestedQtyByLot[$lotId] = [
                             'qty' => 0.0,
@@ -668,14 +676,28 @@ class ProductionExecutionController extends Controller
                     $requestedQtyByLot[$lotId]['qty'] += $qty;
                 }
 
+                if (!$isInventoryItem) {
+                    $lotId = null;
+                }
+
                 // Keep rows that have either a lot selected or qty > 0 (or existing draft row id if clearing)
                 if ($lotId || $qty > 0) {
+                    $resolvedUomId = !empty($row['uom_id']) ? (int) $row['uom_id'] : (Material::where('id', $materialId)->value('base_uom_id') ?? $batch->uom_id ?? Uom::value('id'));
+                    if ($hasQtyInput && $qty > 0) {
+                        \App\Rules\UomDecimalPrecision::check(
+                            $rawQty,
+                            $resolvedUomId,
+                            function ($msg) {
+                                throw new RuntimeException($msg);
+                            }
+                        );
+                    }
                     $normalized[] = [
                         'id' => $consId,
                         'material_id' => $materialId,
                         'stock_lot_id' => $lotId,
                         'allocate_qty' => $qty,
-                        'uom_id' => !empty($row['uom_id']) ? (int) $row['uom_id'] : ($batch->uom_id ?? Uom::value('id')),
+                        'uom_id' => $resolvedUomId,
                         'remarks' => $row['remarks'] ?? null,
                     ];
                 }
@@ -900,6 +922,16 @@ class ProductionExecutionController extends Controller
                 $prodId = !empty($outData['product_id']) ? (int) $outData['product_id'] : null;
                 $uomId = !empty($outData['uom_id']) ? (int) $outData['uom_id'] : $defaultUomId;
 
+                if ($qtyVal !== null && $qtyVal !== '' && $qty > 0) {
+                    \App\Rules\UomDecimalPrecision::check(
+                        $qtyVal,
+                        $uomId,
+                        function ($msg) {
+                            throw new RuntimeException($msg);
+                        }
+                    );
+                }
+
                 $existingOut = $outId
                     ? BatchStageOutput::where('batch_stage_execution_id', $stageExecution->id)->find($outId)
                     : BatchStageOutput::where('batch_stage_execution_id', $stageExecution->id)
@@ -966,7 +998,7 @@ class ProductionExecutionController extends Controller
                 ->where('output_type', 'Recovered')
                 ->first();
             if ($solvQty > 0) {
-                $solventMatId = Material::where('material_category', 'Solvent')->value('id');
+                $solventMatId = Material::whereHas('category', fn($q) => $q->where('production_consumption_applicable', true)->where('production_output_applicable', true))->value('id');
                 BatchStageOutput::updateOrCreate(
                     [
                         'batch_stage_execution_id' => $stageExecution->id,
@@ -1032,31 +1064,42 @@ class ProductionExecutionController extends Controller
         $batchRef = $batch->batch_number ?? $batch->batch_no ?? ('BATCH-' . $batch->id);
 
         foreach ($draftConsumptions as $cons) {
-            if (!$cons->stock_lot_id) {
-                $matName = $cons->material?->name ?? 'Material';
-                throw new RuntimeException("Please select a valid Lot Number for {$matName}.");
-            }
-
+            $cons->loadMissing('material.category');
+            $isInventory = $cons->material ? app(\App\Services\EligibilityService::class)->isInventoryItem($cons->material) : true;
             $qty = (float) $cons->actual_consumed_qty;
-            $qtyStr = $this->stockService->formatQty($qty);
-            $remarks = "Consumed {$qtyStr} for Batch {$batchRef} - Stage {$lockedExec->stage_name} (Seq {$lockedExec->sequence_no})";
 
-            $consumeResult = $this->stockService->consumeWithLedger(
-                (int) $cons->stock_lot_id,
-                $qty,
-                $batchRef,
-                $batch->id,
-                false,
-                $remarks,
-                (int) $cons->material_id
-            );
+            if (!$isInventory) {
+                $cons->batch_stage_execution_id = $lockedExec->id;
+                $cons->status = 'Consumed';
+                $cons->consumed_at = now();
+                $cons->entered_by = Auth::id() ?? $cons->entered_by ?? 1;
+                $cons->save();
+            } else {
+                if (!$cons->stock_lot_id) {
+                    $matName = $cons->material?->name ?? 'Material';
+                    throw new RuntimeException("Please select a valid Lot Number for {$matName}.");
+                }
 
-            $cons->batch_stage_execution_id = $lockedExec->id;
-            $cons->status = 'Consumed';
-            $cons->consumed_at = now();
-            $cons->stock_ledger_id = $consumeResult['ledger']->id;
-            $cons->entered_by = Auth::id() ?? $cons->entered_by ?? 1;
-            $cons->save();
+                $qtyStr = $this->stockService->formatQty($qty);
+                $remarks = "Consumed {$qtyStr} for Batch {$batchRef} - Stage {$lockedExec->stage_name} (Seq {$lockedExec->sequence_no})";
+
+                $consumeResult = $this->stockService->consumeWithLedger(
+                    (int) $cons->stock_lot_id,
+                    $qty,
+                    $batchRef,
+                    $batch->id,
+                    false,
+                    $remarks,
+                    (int) $cons->material_id
+                );
+
+                $cons->batch_stage_execution_id = $lockedExec->id;
+                $cons->status = 'Consumed';
+                $cons->consumed_at = now();
+                $cons->stock_ledger_id = $consumeResult['ledger']->id;
+                $cons->entered_by = Auth::id() ?? $cons->entered_by ?? 1;
+                $cons->save();
+            }
 
             // Sync BatchMaterialRequirement consumed_qty if requirement row exists
             $req = BatchMaterialRequirement::where('batch_id', $batch->id)

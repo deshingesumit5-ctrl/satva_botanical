@@ -17,13 +17,13 @@
             <form action="{{ route('masters.materials.index') }}" method="GET" class="row g-2 align-items-center">
                 <div class="col-md-5"><input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search material name, code, HSN..."></div>
                 <div class="col-md-3">
-                    <select name="material_type" class="form-select">
-                        <option value="">All Material Types</option>
-                        <option value="Raw Material" {{ request('material_type') === 'Raw Material' ? 'selected' : '' }}>Raw Material (Herbs)</option>
-                        <option value="Solvent" {{ request('material_type') === 'Solvent' ? 'selected' : '' }}>Solvent (Methanol/Water/etc.)</option>
-                        <option value="Packaging" {{ request('material_type') === 'Packaging' ? 'selected' : '' }}>Packaging Material</option>
-                        <option value="Chemical" {{ request('material_type') === 'Chemical' ? 'selected' : '' }}>Chemical / Reagent</option>
-                        <option value="Consumable" {{ request('material_type') === 'Consumable' ? 'selected' : '' }}>Consumable</option>
+                    <select name="category_id" class="form-select">
+                        <option value="">All Categories</option>
+                        @foreach($categories as $cat)
+                            <option value="{{ $cat->id }}" {{ (string) request('category_id') === (string) $cat->id ? 'selected' : '' }}>
+                                {{ $cat->full_path }}
+                            </option>
+                        @endforeach
                     </select>
                 </div>
                 <div class="col-md-2">
@@ -49,7 +49,8 @@
                         <th width="60">#</th>
                         <th>Material Code</th>
                         <th>Material Name</th>
-                        <th>Type</th>
+                        <th>Category</th>
+                        <th>Physical Type</th>
                         <th>Base UOM</th>
                         <th>Min Stock</th>
                         <th>Reorder Level</th>
@@ -64,8 +65,9 @@
                         <td>{{ $materials->firstItem() + $idx }}</td>
                         <td class="fw-bold text-success">{{ $mat->material_code }}</td>
                         <td class="fw-semibold text-dark">{{ $mat->name }}</td>
-                        <td><span class="badge bg-light text-dark border">{{ $mat->material_type }}</span></td>
-                        <td>{{ $mat->baseUom->symbol ?? '-' }}</td>
+                        <td><span class="badge bg-light text-dark border">{{ $mat->category ? $mat->category->full_path : ($mat->material_category ?? '-') }}</span></td>
+                        <td>{{ $mat->material_type }}</td>
+                        <td>{{ $mat->baseUom->uom_code ?? '-' }}</td>
                         <td>{{ $mat->min_stock ?? 0 }}</td>
                         <td>{{ $mat->reorder_level ?? 0 }}</td>
                         <td>
@@ -90,7 +92,7 @@
                         </td>
                     </tr>
                     @empty
-                    <tr><td colspan="10" class="text-center py-4 text-muted">No materials found.</td></tr>
+                    <tr><td colspan="11" class="text-center py-4 text-muted">No materials found.</td></tr>
                     @endforelse
                 </tbody>
             </table>

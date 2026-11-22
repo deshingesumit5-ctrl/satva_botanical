@@ -46,13 +46,13 @@
                     </div>
                     <div class="col-md-4">
                         <label class="form-label required">Planned Total Output</label>
-                        <input type="number" step="0.01" name="planned_quantity" class="form-control" required placeholder="e.g. 5000">
+                        <input type="number" step="0.01" name="planned_quantity" id="planPlannedQty" data-uom-qty class="form-control" required placeholder="e.g. 5000">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label required">UOM</label>
-                        <select name="uom_id" class="form-select" required>
+                        <select name="uom_id" class="form-select uom-select" data-uom-step-target="#planPlannedQty" required>
                             @foreach($uoms as $u)
-                                <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                             @endforeach
                         </select>
                     </div>

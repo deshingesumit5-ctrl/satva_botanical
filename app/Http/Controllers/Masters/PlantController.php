@@ -4,20 +4,23 @@ namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
 use App\Models\Plant;
+use App\Models\StateMaster;
 use App\Services\AuditService;
+use App\Services\GstRegistrationManager;
 use Illuminate\Http\Request;
 
 class PlantController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Plant::query();
+        $query = Plant::with('stateMaster');
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('code', 'like', "%{$search}%")
-                  ->orWhere('gstin', 'like', "%{$search}%");
+                  ->orWhere('gstin', 'like', "%{$search}%")
+                  ->orWhereHas('stateMaster', fn ($sq) => $sq->where('state_name', 'like', "%{$search}%"));
             });
         }
 
@@ -27,21 +30,34 @@ class PlantController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $plants = $query->latest()->paginate($perPage)->withQueryString();
+        $states = StateMaster::dropdownOptions(null, true);
 
-        return view('masters.plants.index', compact('plants'));
+        return view('masters.plants.index', compact('plants', 'states'));
     }
 
     public function store(Request $request)
     {
+        if (!$request->filled('state_id') && $request->filled('state')) {
+            $resolved = GstRegistrationManager::resolveStateId(null, $request->input('state'));
+            if ($resolved) {
+                $request->merge(['state_id' => $resolved]);
+            }
+        }
+
         $validated = $request->validate([
             'code' => 'required|string|max:30|unique:plants,code',
             'name' => 'required|string|max:100',
             'address' => 'nullable|string',
+            'state_id' => 'nullable|exists:state_master,id',
             'contact' => 'nullable|digits:10',
             'email' => 'nullable|email|max:100',
             'gstin' => 'nullable|string|max:15',
             'status' => 'required|in:Active,Inactive',
         ]);
+
+        if (!empty($validated['gstin'])) {
+            $validated['gstin'] = strtoupper(trim($validated['gstin']));
+        }
 
         $plant = Plant::create($validated);
         AuditService::log('masters', $plant->code, 'create', null, $plant->toArray(), 'Created plant');
@@ -54,19 +70,32 @@ class PlantController extends Controller
         if (request()->wantsJson()) {
             return response()->json($plant);
         }
-        return view('masters.plants.edit', compact('plant'));
+        $states = StateMaster::dropdownOptions($plant->state_id, true);
+        return view('masters.plants.edit', compact('plant', 'states'));
     }
 
     public function update(Request $request, Plant $plant)
     {
+        if (!$request->filled('state_id') && $request->filled('state')) {
+            $resolved = GstRegistrationManager::resolveStateId(null, $request->input('state'));
+            if ($resolved) {
+                $request->merge(['state_id' => $resolved]);
+            }
+        }
+
         $validated = $request->validate([
             'name' => 'required|string|max:100',
             'address' => 'nullable|string',
+            'state_id' => 'nullable|exists:state_master,id',
             'contact' => 'nullable|digits:10',
             'email' => 'nullable|email|max:100',
             'gstin' => 'nullable|string|max:15',
             'status' => 'required|in:Active,Inactive',
         ]);
+
+        if (!empty($validated['gstin'])) {
+            $validated['gstin'] = strtoupper(trim($validated['gstin']));
+        }
 
         $old = $plant->toArray();
         $plant->update($validated);

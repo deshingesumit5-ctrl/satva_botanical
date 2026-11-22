@@ -65,7 +65,7 @@
                                 <td>{{ $it->quantity }} {{ $it->uom->symbol ?? '' }}</td>
                                 <td>{{ $it->received_quantity ?? 0 }} {{ $it->uom->symbol ?? '' }}</td>
                                 <td>
-                                    <input type="number" step="0.001" name="items[{{ $idx }}][received_quantity]" class="form-control form-control-sm" value="{{ $pending }}" max="{{ $pending }}" required>
+                                    <input type="number" step="{{ $it->uom ? $it->uom->stepValue() : '0.001' }}" data-fixed-uom-precision="{{ $it->uom->decimal_precision ?? 2 }}" name="items[{{ $idx }}][received_quantity]" class="form-control form-control-sm" value="{{ $pending }}" max="{{ $pending }}" required>
                                 </td>
                                 <td>
                                     <input type="text" name="items[{{ $idx }}][vendor_lot_number]" class="form-control form-control-sm" placeholder="Lot / Batch #">

@@ -115,7 +115,8 @@
                                                     @endif
                                                 </td>
                                                 <td>
-                                                    <input type="number" step="0.001" min="0.001" max="{{ $pendingQty }}"
+                                                    @php $dispPrec = $it->uom?->decimal_precision ?? $it->product?->baseUom?->decimal_precision ?? 3; @endphp
+                                                    <input type="number" step="{{ \App\Models\Uom::stepForPrecision($dispPrec) }}" data-fixed-uom-precision="{{ $dispPrec }}" min="0.001" max="{{ $pendingQty }}"
                                                         name="items[{{ $idx }}][dispatched_qty]" class="form-control form-control-sm"
                                                         value="{{ $pendingQty }}" required>
                                                 </td>

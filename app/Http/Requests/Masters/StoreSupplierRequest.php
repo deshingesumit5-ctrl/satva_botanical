@@ -4,6 +4,8 @@ namespace App\Http\Requests\Masters;
 
 use App\Models\Material;
 use App\Models\Product;
+use App\Services\GstRegistrationManager;
+use App\Services\GstinValidator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +29,12 @@ class StoreSupplierRequest extends FormRequest
         }
         if ($this->has('code')) {
             $this->merge(['code' => trim((string) $this->input('code')) ?: null]);
+        }
+        if (!$this->filled('state_id') && $this->filled('state')) {
+            $resolved = GstRegistrationManager::resolveStateId(null, $this->input('state'));
+            if ($resolved) {
+                $this->merge(['state_id' => $resolved]);
+            }
         }
         if ($this->filled('gstin')) {
             $this->merge(['gstin' => strtoupper(trim((string) $this->input('gstin')))]);
@@ -52,7 +60,8 @@ class StoreSupplierRequest extends FormRequest
             'name'            => ['required', 'string', 'max:150', Rule::unique('suppliers', 'name')->whereNull('deleted_at')],
             'contact_person'  => 'required|string|max:100',
             'mobile'          => 'required|digits:10',
-            'state'           => 'required|string|max:100',
+            'state_id'        => 'required_without:state|nullable|exists:state_master,id',
+            'state'           => 'nullable|string|max:100',
             'address'         => 'required|string',
             'landmark'        => 'nullable|string',
             'products'        => ['required', 'array', 'min:1'],
@@ -71,11 +80,19 @@ class StoreSupplierRequest extends FormRequest
                     }
                 },
             ],
+            'gst_registered'  => 'nullable|boolean',
+            'gst_registrations' => 'nullable|array',
+            'gst_registrations.*.gstin' => 'nullable|string|max:15',
+            'gst_registrations.*.state_id' => 'nullable|exists:state_master,id',
+            'gst_registrations.*.registration_address' => 'nullable|string|max:500',
+            'gst_registrations.*.effective_date' => 'nullable|date',
+            'gst_registrations.*.status' => 'nullable|in:Active,Inactive',
+            'gst_registrations.*.is_default' => 'nullable',
             'gstin'           => [
                 'nullable',
                 'string',
                 'size:15',
-                'regex:/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/',
+                'regex:' . GstinValidator::GSTIN_REGEX,
                 Rule::unique('suppliers', 'gstin')->whereNull('deleted_at'),
             ],
             'status'          => 'required|in:Active,Inactive',
@@ -95,6 +112,15 @@ class StoreSupplierRequest extends FormRequest
             'pincode'         => 'nullable|string|max:20',
             'bank_details'    => 'nullable|string',
         ];
+    }
+
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($v) {
+            if ($this->boolean('gst_registered') && $this->has('gst_registrations')) {
+                GstinValidator::validateRegistrationRows($v, (array) $this->input('gst_registrations', []), 'gst_registrations');
+            }
+        });
     }
 
     public function messages(): array

@@ -75,7 +75,7 @@ class DispatchController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $request->validate([
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'sales_order_id' => 'required|exists:sales_orders,id',
             'customer_id' => 'required|exists:customers,id',
             'dispatch_date' => 'required|date',
@@ -90,6 +90,10 @@ class DispatchController extends Controller
             'items.*.dispatched_qty' => 'required|numeric|min:0.001',
             'items.*.uom_id' => 'required|exists:uoms,id',
         ]);
+        $validator->after(function ($v) use ($request) {
+            \App\Rules\UomDecimalPrecision::validateLines($v, (array) $request->input('items', []), 'items', 'dispatched_qty', 'uom_id');
+        });
+        $validated = $validator->validate();
 
         try {
             $dispatch = DB::transaction(function () use ($validated) {

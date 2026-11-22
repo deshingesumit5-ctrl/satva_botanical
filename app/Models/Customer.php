@@ -12,7 +12,28 @@ class Customer extends Model
 
     protected $casts = [
         'credit_limit' => 'decimal:2',
+        'gst_registered' => 'boolean',
     ];
+
+    public function stateMaster()
+    {
+        return $this->belongsTo(StateMaster::class, 'state_id');
+    }
+
+    public function gstRegistrations()
+    {
+        return $this->hasMany(CustomerGstRegistration::class, 'customer_id')
+            ->orderByDesc('is_default')
+            ->orderBy('id');
+    }
+
+    public function defaultGstRegistration()
+    {
+        return $this->hasOne(CustomerGstRegistration::class, 'customer_id')
+            ->where('status', 'Active')
+            ->orderByDesc('is_default')
+            ->orderBy('id');
+    }
 
     public function getCustomerCodeAttribute()
     {

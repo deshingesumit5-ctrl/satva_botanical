@@ -58,16 +58,16 @@
                         <tbody id="transferItemsBody">
                             <tr>
                                 <td>
-                                    <select name="items[0][stock_lot_id]" class="form-select form-select-sm" required>
+                                    <select name="items[0][stock_lot_id]" class="form-select form-select-sm lot-select" required>
                                         <option value="">Select Lot</option>
                                         @foreach($lots as $lot)
-                                            <option value="{{ $lot->id }}">
-                                                {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Avail: {{ $lot->current_quantity }} {{ $lot->uom->symbol ?? '' }})
+                                            <option value="{{ $lot->id }}" data-uom-precision="{{ $lot->uom?->decimal_precision ?? $lot->material?->baseUom?->decimal_precision ?? $lot->product?->baseUom?->decimal_precision ?? 2 }}">
+                                                {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Avail: {{ $lot->current_quantity }} {{ $lot->uom->uom_code ?? '' }})
                                             </option>
                                         @endforeach
                                     </select>
                                 </td>
-                                <td><input type="number" step="0.001" name="items[0][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+                                <td><input type="number" step="0.001" name="items[0][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
                                 <td>
                                     <select name="items[0][to_location_id]" class="form-select form-select-sm">
                                         <option value="">Default Location</option>
@@ -98,16 +98,16 @@ function addTransferRow() {
     const tr = document.createElement('tr');
     tr.innerHTML = `
         <td>
-            <select name="items[${tIdx}][stock_lot_id]" class="form-select form-select-sm" required>
+            <select name="items[${tIdx}][stock_lot_id]" class="form-select form-select-sm lot-select" required>
                 <option value="">Select Lot</option>
                 @foreach($lots as $lot)
-                    <option value="{{ $lot->id }}">
-                        {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Avail: {{ $lot->current_quantity }} {{ $lot->uom->symbol ?? '' }})
+                    <option value="{{ $lot->id }}" data-uom-precision="{{ $lot->uom?->decimal_precision ?? $lot->material?->baseUom?->decimal_precision ?? $lot->product?->baseUom?->decimal_precision ?? 2 }}">
+                        {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Avail: {{ $lot->current_quantity }} {{ $lot->uom->uom_code ?? '' }})
                     </option>
                 @endforeach
             </select>
         </td>
-        <td><input type="number" step="0.001" name="items[${tIdx}][quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+        <td><input type="number" step="0.001" name="items[${tIdx}][quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
         <td>
             <select name="items[${tIdx}][to_location_id]" class="form-select form-select-sm">
                 <option value="">Default Location</option>

@@ -22,8 +22,9 @@
                 <div class="card-header bg-white py-3"><h6 class="mb-0 fw-bold">Material Properties</h6></div>
                 <div class="card-sattva-body p-4">
                     <div class="row g-3">
-                        <div class="col-md-4"><label class="text-muted small">Type</label><div class="fw-semibold">{{ $material->material_type }}</div></div>
-                        <div class="col-md-4"><label class="text-muted small">Stock UOM</label><div class="fw-semibold">{{ $material->baseUom->name ?? '-' }} ({{ $material->baseUom->symbol ?? '' }})</div></div>
+                        <div class="col-md-4"><label class="text-muted small">Category</label><div class="fw-semibold">{{ $material->category ? $material->category->full_path : ($material->material_category ?? '-') }}</div></div>
+                        <div class="col-md-4"><label class="text-muted small">Physical Type</label><div class="fw-semibold">{{ $material->material_type }}</div></div>
+                        <div class="col-md-4"><label class="text-muted small">Stock UOM</label><div class="fw-semibold">{{ $material->baseUom ? $material->baseUom->display_label : '-' }}</div></div>
                         <div class="col-md-4"><label class="text-muted small">HSN Code</label><div class="fw-semibold">{{ $material->hsn_code ?? '-' }}</div></div>
                         <div class="col-md-4"><label class="text-muted small">Min Stock</label><div class="fw-semibold">{{ $material->min_stock ?? 0 }} {{ $material->baseUom->symbol ?? '' }}</div></div>
                         <div class="col-md-4"><label class="text-muted small">Reorder Level</label><div class="fw-semibold">{{ $material->reorder_level ?? 0 }} {{ $material->baseUom->symbol ?? '' }}</div></div>

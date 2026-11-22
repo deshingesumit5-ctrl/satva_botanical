@@ -16,11 +16,11 @@
                 @csrf
                 <div class="mb-3">
                     <label class="form-label required">Select Stock Lot</label>
-                    <select name="stock_lot_id" class="form-select" required>
+                    <select name="stock_lot_id" class="form-select lot-select" data-uom-step-target="#adjQtyInput" required>
                         <option value="">Select Lot to Adjust</option>
                         @foreach($lots as $lot)
-                            <option value="{{ $lot->id }}">
-                                {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Current: {{ $lot->current_quantity }} {{ $lot->uom->symbol ?? '' }} in {{ $lot->warehouse->name ?? '' }})
+                            <option value="{{ $lot->id }}" data-uom-precision="{{ $lot->uom?->decimal_precision ?? $lot->material?->baseUom?->decimal_precision ?? $lot->product?->baseUom?->decimal_precision ?? 2 }}">
+                                {{ $lot->lot_number }} | {{ $lot->material->name ?? $lot->product->name ?? '' }} (Current: {{ $lot->current_quantity }} {{ $lot->uom->uom_code ?? '' }} in {{ $lot->warehouse->name ?? '' }})
                             </option>
                         @endforeach
                     </select>
@@ -36,7 +36,7 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label required">Quantity</label>
-                        <input type="number" step="0.001" name="quantity" class="form-control" required placeholder="Quantity to adjust">
+                        <input type="number" step="0.001" name="quantity" id="adjQtyInput" data-uom-qty class="form-control" required placeholder="Quantity to adjust">
                     </div>
                 </div>
 

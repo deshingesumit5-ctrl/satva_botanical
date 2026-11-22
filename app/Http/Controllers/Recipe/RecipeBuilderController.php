@@ -80,11 +80,11 @@ class RecipeBuilderController extends Controller
                 return view('recipe.builder.step4', compact('recipe', 'version', 'step', 'recipeStages', 'parameters', 'isReadOnly'));
 
             case 5:
-                $recipeStages = RecipeStage::with(['stage', 'materials.material', 'materials.product', 'materials.uom'])
+                $recipeStages = RecipeStage::with(['stage', 'materials.material.category', 'materials.product', 'materials.uom'])
                     ->where('recipe_version_id', $version->id)
                     ->orderBy('sequence_no')
                     ->get();
-                $materials = Material::where('status', 'Active')->orderBy('name')->get();
+                $materials = Material::with('category')->where('status', 'Active')->orderBy('name')->get();
                 $products = Product::where('status', 'Active')->orderBy('name')->get();
                 $uoms = Uom::where('status', 'Active')->get();
                 $warehouses = Warehouse::where('status', 'Active')->get();
@@ -418,7 +418,32 @@ class RecipeBuilderController extends Controller
             case 5:
                 // Materials Mapping
                 $materialData = $request->input('materials', []);
-                DB::transaction(function () use ($version, $materialData) {
+                $eligibility = app(\App\Services\EligibilityService::class);
+
+                // Validate eligibility and UOM decimal precision before modifying DB
+                $selectedMatIds = collect($materialData)->flatten(1)->pluck('material_id')->filter()->unique();
+                $selectedMats = Material::with('category')->whereIn('id', $selectedMatIds)->get()->keyBy('id');
+
+                foreach ($version->stages as $stage) {
+                    foreach (($materialData[$stage->id] ?? []) as $m) {
+                        $direction = $m['direction'] ?? 'input';
+                        $matId = !empty($m['material_id']) ? (int) $m['material_id'] : null;
+                        if (!$matId) {
+                            continue;
+                        }
+                        $matModel = $selectedMats->get($matId);
+                        if ($matModel) {
+                            if ($direction === 'input' && !$eligibility->canConsume($matModel)) {
+                                return back()->withInput()->with('error', "Material '{$matModel->name}' is not eligible for Production Consumption (Category: " . ($matModel->category?->name ?? '-') . ").");
+                            }
+                            if ($direction === 'output' && !$eligibility->canOutput($matModel)) {
+                                return back()->withInput()->with('error', "Material '{$matModel->name}' is not eligible for Production Output (Category: " . ($matModel->category?->name ?? '-') . ").");
+                            }
+                        }
+                    }
+                }
+
+                DB::transaction(function () use ($version, $materialData, $selectedMats) {
                     foreach ($version->stages as $stage) {
                         $stageMats = $materialData[$stage->id] ?? [];
                         RecipeMaterial::where('recipe_stage_id', $stage->id)->delete();
@@ -427,18 +452,28 @@ class RecipeBuilderController extends Controller
                             $direction = $m['direction'] ?? 'input';
                             $matId = !empty($m['material_id']) ? $m['material_id'] : null;
                             $prodId = !empty($m['product_id']) ? $m['product_id'] : null;
-                            $stdQty = (float) ($m['standard_qty'] ?? 0);
+                            $stdQtyRaw = $m['standard_qty'] ?? null;
+                            $stdQty = (float) ($stdQtyRaw ?? 0);
+                            $uomId = $m['uom_id'] ?? $version->batch_uom_id;
                             $outType = $m['output_type'] ?? ($direction === 'output' ? 'WIP' : null);
 
                             if ($matId || $prodId || !empty($outType) || $stdQty > 0) {
+                                \App\Rules\UomDecimalPrecision::check(
+                                    $stdQtyRaw,
+                                    $uomId,
+                                    function ($msg) {
+                                        throw \Illuminate\Validation\ValidationException::withMessages(['materials' => [$msg]]);
+                                    }
+                                );
+                                $matModel = $matId ? $selectedMats->get($matId) : null;
                                 RecipeMaterial::create([
                                     'recipe_stage_id' => $stage->id,
                                     'direction' => $direction,
                                     'material_id' => $matId,
                                     'product_id' => $prodId,
-                                    'material_category' => $m['material_category'] ?? ($direction === 'output' ? 'WIP' : 'Raw'),
+                                    'material_category' => $m['material_category'] ?? ($matModel?->category?->name ?? ($direction === 'output' ? 'WIP' : 'Raw')),
                                     'standard_qty' => $stdQty,
-                                    'uom_id' => $m['uom_id'] ?? $version->batch_uom_id,
+                                    'uom_id' => $uomId,
                                     'output_type' => $outType,
                                     'is_mandatory' => true,
                                     'is_reusable' => isset($m['is_reusable']),

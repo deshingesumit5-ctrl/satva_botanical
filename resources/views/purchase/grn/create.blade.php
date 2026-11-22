@@ -85,11 +85,11 @@
                                     </select>
                                 </td>
                                 <td><input type="text" name="items[0][vendor_lot_number]" class="form-control form-control-sm" placeholder="Vendor Lot #"></td>
-                                <td><input type="number" step="0.001" name="items[0][received_quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+                                <td><input type="number" step="0.001" name="items[0][received_quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
                                 <td>
-                                    <select name="items[0][uom_id]" class="form-select form-select-sm" required>
+                                    <select name="items[0][uom_id]" class="form-select form-select-sm uom-select" required>
                                         @foreach($uoms as $u)
-                                            <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                                            <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                                         @endforeach
                                     </select>
                                 </td>
@@ -131,11 +131,11 @@ function addGrnRow() {
             </select>
         </td>
         <td><input type="text" name="items[${grnIdx}][vendor_lot_number]" class="form-control form-control-sm" placeholder="Vendor Lot #"></td>
-        <td><input type="number" step="0.001" name="items[${grnIdx}][received_quantity]" class="form-control form-control-sm" required placeholder="Quantity"></td>
+        <td><input type="number" step="0.001" name="items[${grnIdx}][received_quantity]" data-uom-qty class="form-control form-control-sm" required placeholder="Quantity"></td>
         <td>
-            <select name="items[${grnIdx}][uom_id]" class="form-select form-select-sm" required>
+            <select name="items[${grnIdx}][uom_id]" class="form-select form-select-sm uom-select" required>
                 @foreach($uoms as $u)
-                    <option value="{{ $u->id }}">{{ $u->name }} ({{ $u->symbol }})</option>
+                    <option value="{{ $u->id }}" data-uom-precision="{{ $u->decimal_precision ?? 2 }}">{{ $u->display_label }}</option>
                 @endforeach
             </select>
         </td>
