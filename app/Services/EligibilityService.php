@@ -24,24 +24,49 @@ class EligibilityService
 
     public function canPurchase(Material $material): bool
     {
+        if ($material->isDraft()) {
+            return false;
+        }
+        $attrs = $material->getAttributes();
+        if (array_key_exists('purchase_applicable', $attrs) && $attrs['purchase_applicable'] !== null) {
+            return (bool) $attrs['purchase_applicable'];
+        }
         $cat = $this->resolveCategory($material);
         return $cat ? (bool) $cat->purchase_applicable : true;
     }
 
     public function canConsume(Material $material): bool
     {
+        if ($material->isDraft()) {
+            return false;
+        }
+        $attrs = $material->getAttributes();
+        if (array_key_exists('production_consumption_applicable', $attrs) && $attrs['production_consumption_applicable'] !== null) {
+            return (bool) $attrs['production_consumption_applicable'];
+        }
         $cat = $this->resolveCategory($material);
         return $cat ? (bool) $cat->production_consumption_applicable : true;
     }
 
     public function canOutput(Material $material): bool
     {
+        if ($material->isDraft()) {
+            return false;
+        }
+        $attrs = $material->getAttributes();
+        if (array_key_exists('production_output_applicable', $attrs) && $attrs['production_output_applicable'] !== null) {
+            return (bool) $attrs['production_output_applicable'];
+        }
         $cat = $this->resolveCategory($material);
         return $cat ? (bool) $cat->production_output_applicable : false;
     }
 
     public function isInventoryItem(Material $material): bool
     {
+        $attrs = $material->getAttributes();
+        if (array_key_exists('inventory_applicable', $attrs) && $attrs['inventory_applicable'] !== null) {
+            return (bool) $attrs['inventory_applicable'];
+        }
         $cat = $this->resolveCategory($material);
         if ($cat) {
             return (bool) $cat->inventory_applicable;
@@ -59,13 +84,21 @@ class EligibilityService
             return (bool) ($item->is_saleable ?? false);
         }
 
+        if ($item->isDraft()) {
+            return false;
+        }
+
+        $attrs = $item->getAttributes();
+        if (array_key_exists('sales_applicable', $attrs) && $attrs['sales_applicable'] !== null) {
+            return (bool) $attrs['sales_applicable'];
+        }
+
         $cat = $this->resolveCategory($item);
         if ($cat && !$cat->sales_applicable) {
             return false;
         }
 
         // If Material carries an explicit saleable setting, honor it as an intersection
-        $attrs = $item->getAttributes();
         if (array_key_exists('is_saleable', $attrs) && $attrs['is_saleable'] !== null) {
             return (bool) $attrs['is_saleable'];
         }

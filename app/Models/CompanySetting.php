@@ -31,4 +31,26 @@ class CompanySetting extends Model
             ->orderByDesc('is_default')
             ->orderBy('id');
     }
+
+    public function plants()
+    {
+        return $this->hasMany(Plant::class, 'company_id');
+    }
+
+    public function warehouses()
+    {
+        return $this->hasMany(Warehouse::class, 'company_id');
+    }
+
+    public static function generateNextCode(): string
+    {
+        $seq = static::count() + 1;
+        do {
+            $code = 'COMP-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            $exists = static::where('company_code', $code)->exists();
+            $seq++;
+        } while ($exists);
+
+        return $code;
+    }
 }

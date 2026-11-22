@@ -52,6 +52,17 @@ return [
     'items' => [
         // ================= MASTERS =================
         [
+            'key'      => 'masters.companies',
+            'module'   => 'masters',
+            'screen'   => 'companies',
+            'label'    => 'Company Master',
+            'section'  => 'Masters',
+            'subgroup' => 'Company Setup',
+            'icon'     => 'bi-buildings',
+            'route'    => 'masters.companies.index',
+            'actions'  => ['view', 'add', 'edit', 'delete', 'export'],
+        ],
+        [
             'key'      => 'masters.plants',
             'module'   => 'masters',
             'screen'   => 'plants',
@@ -83,6 +94,39 @@ return [
             'icon'     => 'bi-house-door',
             'route'    => 'masters.warehouses.index',
             'actions'  => ['view', 'add', 'edit', 'delete', 'export'],
+        ],
+        [
+            'key'      => 'masters.location_types',
+            'module'   => 'masters',
+            'screen'   => 'location_types',
+            'label'    => 'Location Type Master',
+            'section'  => 'Masters',
+            'subgroup' => 'Company Setup',
+            'icon'     => 'bi-layers',
+            'route'    => 'masters.location-types.index',
+            'actions'  => ['view', 'add', 'edit', 'delete', 'export'],
+        ],
+        [
+            'key'      => 'masters.location_structures',
+            'module'   => 'masters',
+            'screen'   => 'location_structures',
+            'label'    => 'Location Structure Config',
+            'section'  => 'Masters',
+            'subgroup' => 'Company Setup',
+            'icon'     => 'bi-diagram-3-fill',
+            'route'    => 'masters.location-structures.index',
+            'actions'  => ['view', 'add', 'edit', 'delete', 'export'],
+        ],
+        [
+            'key'      => 'masters.bulk_locations',
+            'module'   => 'masters',
+            'screen'   => 'bulk_locations',
+            'label'    => 'Bulk Location Generation',
+            'section'  => 'Masters',
+            'subgroup' => 'Company Setup',
+            'icon'     => 'bi-grid-3x3-gap',
+            'route'    => 'masters.bulk-locations.index',
+            'actions'  => ['view', 'add', 'edit', 'export'],
         ],
         [
             'key'      => 'masters.locations',
@@ -314,6 +358,16 @@ return [
         ],
 
         // ================= INVENTORY =================
+        [
+            'key'     => 'inventory.location_mapping',
+            'module'  => 'inventory',
+            'screen'  => 'location_mapping',
+            'label'   => 'Inventory Location Mapping',
+            'section' => 'Inventory',
+            'icon'    => 'bi-geo-alt-fill',
+            'route'   => 'inventory.location-mapping.index',
+            'actions' => ['view', 'add', 'edit', 'delete', 'export'],
+        ],
         [
             'key'     => 'inventory.stock',
             'module'  => 'inventory',

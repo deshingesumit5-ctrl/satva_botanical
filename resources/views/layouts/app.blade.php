@@ -35,14 +35,14 @@
         $canScreenApprove = !$currentScreenKey || !$authUser || $authUser->hasPermission("{$currentScreenKey}.approve");
         $canScreenExport  = !$currentScreenKey || !$authUser || $authUser->hasPermission("{$currentScreenKey}.export");
 
-        $masterCompanyPerms = ['masters.plants.view', 'masters.departments.view', 'masters.warehouses.view', 'masters.locations.view'];
+        $masterCompanyPerms = ['masters.companies.view', 'masters.plants.view', 'masters.departments.view', 'masters.warehouses.view', 'masters.location_types.view', 'masters.location_structures.view', 'masters.bulk_locations.view', 'masters.locations.view'];
         $masterItemPerms    = ['masters.uoms.view', 'masters.categories.view', 'masters.material_categories.view', 'masters.products.view', 'masters.materials.view', 'masters.suppliers.view', 'masters.customers.view', 'masters.states.view'];
         $masterProcPerms    = ['masters.stages.view', 'masters.activities.view', 'masters.parameters.view', 'masters.equipments.view', 'masters.qc_tests.view'];
         $allMasterPerms     = array_merge($masterCompanyPerms, $masterItemPerms, $masterProcPerms);
 
         $recipePerms     = ['recipe.recipes.view', 'recipe.builder.view', 'recipe.versions.view', 'recipe.approval.view'];
         $purchasePerms   = ['purchase.requisitions.view', 'purchase.orders.view', 'purchase.grn.view'];
-        $inventoryPerms  = ['inventory.stock.view', 'inventory.transfers.view', 'inventory.adjustments.view', 'inventory.wip.view', 'inventory.recovery.view', 'inventory.waste.view'];
+        $inventoryPerms  = ['inventory.location_mapping.view', 'inventory.stock.view', 'inventory.transfers.view', 'inventory.adjustments.view', 'inventory.wip.view', 'inventory.recovery.view', 'inventory.waste.view'];
         $productionPerms = ['production.plans.view', 'production.batches.view', 'production.allocation.view', 'production.execution.view', 'production.rework.view', 'production.reconciliation.view', 'production.bmr.view'];
         $qcPerms         = ['qc.dashboard.view', 'qc.review.view', 'qc.history.view'];
         $salesPerms      = ['commercial.orders.view', 'commercial.dispatch.view', 'commercial.sales_invoices.view', 'commercial.purchase_invoices.view', 'commercial.payments.view', 'commercial.notes.view'];
@@ -133,6 +133,9 @@
                             <ul class="dropdown-menu dropdown-menu-sattva shadow-lg">
                                 @if($authUser->hasAnyPermission($masterCompanyPerms))
                                     <li class="dropdown-header text-uppercase text-muted small fw-bold">Company Setup</li>
+                                    @if($authUser->hasPermission('masters.companies.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.companies.index') }}"><i class="bi bi-buildings me-2"></i>Company Master</a></li>
+                                    @endif
                                     @if($authUser->hasPermission('masters.plants.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.plants.index') }}"><i class="bi bi-building me-2"></i>Plant Master</a></li>
                                     @endif
@@ -141,6 +144,15 @@
                                     @endif
                                     @if($authUser->hasPermission('masters.warehouses.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.warehouses.index') }}"><i class="bi bi-house-door me-2"></i>Warehouse Master</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.location_types.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.location-types.index') }}"><i class="bi bi-layers me-2"></i>Location Type Master</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.location_structures.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.location-structures.index') }}"><i class="bi bi-diagram-3-fill me-2"></i>Location Structure Config</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.bulk_locations.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.bulk-locations.index') }}"><i class="bi bi-grid-3x3-gap me-2"></i>Bulk Location Generation</a></li>
                                     @endif
                                     @if($authUser->hasPermission('masters.locations.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.locations.index') }}"><i class="bi bi-geo-alt me-2"></i>Storage Locations & Bins</a></li>
@@ -254,6 +266,9 @@
                             </a>
                             <ul class="dropdown-menu dropdown-menu-sattva shadow-lg">
                                 <li><a class="dropdown-item" href="{{ route('inventory.dashboard') }}"><i class="bi bi-speedometer2 me-2"></i>Inventory Dashboard</a></li>
+                                @if($authUser->hasPermission('inventory.location_mapping.view'))
+                                    <li><a class="dropdown-item" href="{{ route('inventory.location-mapping.index') }}"><i class="bi bi-geo-alt-fill me-2"></i>Inventory Location Mapping</a></li>
+                                @endif
                                 @if($authUser->hasPermission('inventory.stock.view'))
                                     <li><a class="dropdown-item" href="{{ route('inventory.stock.index') }}"><i class="bi bi-table me-2"></i>Current Stock Summary</a></li>
                                     <li><a class="dropdown-item" href="{{ route('inventory.stock.lots') }}"><i class="bi bi-upc-scan me-2"></i>Lot-wise Stock</a></li>
@@ -588,6 +603,9 @@
                         <div id="mMasters" class="accordion-collapse collapse {{ request()->is('masters*') ? 'show' : '' }}"
                             data-bs-parent="#mobileMenuAccordion">
                             <div class="accordion-body">
+                                @if($authUser->hasPermission('masters.companies.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.companies.index') }}">Company Master</a>
+                                @endif
                                 @if($authUser->hasPermission('masters.plants.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.plants.index') }}">Plant Master</a>
                                 @endif
@@ -596,6 +614,15 @@
                                 @endif
                                 @if($authUser->hasPermission('masters.warehouses.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.warehouses.index') }}">Warehouse Master</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.location_types.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.location-types.index') }}">Location Type Master</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.location_structures.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.location-structures.index') }}">Location Structure</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.bulk_locations.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.bulk-locations.index') }}">Bulk Location Generation</a>
                                 @endif
                                 @if($authUser->hasPermission('masters.locations.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.locations.index') }}">Storage Locations</a>
@@ -706,6 +733,9 @@
                             data-bs-parent="#mobileMenuAccordion">
                             <div class="accordion-body">
                                 <a class="sidebar-sublink" href="{{ route('inventory.dashboard') }}">Inventory Dashboard</a>
+                                @if($authUser->hasPermission('inventory.location_mapping.view'))
+                                    <a class="sidebar-sublink" href="{{ route('inventory.location-mapping.index') }}">Location Mapping</a>
+                                @endif
                                 @if($authUser->hasPermission('inventory.stock.view'))
                                     <a class="sidebar-sublink" href="{{ route('inventory.stock.index') }}">Stock Summary</a>
                                     <a class="sidebar-sublink" href="{{ route('inventory.stock.lots') }}">Lot-wise Stock</a>

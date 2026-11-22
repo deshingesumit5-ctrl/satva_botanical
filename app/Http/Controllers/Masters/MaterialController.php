@@ -5,20 +5,29 @@ namespace App\Http\Controllers\Masters;
 use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\MaterialCategory;
+use App\Models\MaterialInitialStockDetail;
+use App\Models\StockLot;
+use App\Models\StorageLocation;
 use App\Models\Uom;
+use App\Models\Warehouse;
 use App\Services\AuditService;
 use App\Services\ForeignKeyUsageService;
+use App\Services\MaterialFinalizationService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 
 class MaterialController extends Controller
 {
-    public function __construct(protected ForeignKeyUsageService $fkUsage)
-    {
+    public function __construct(
+        protected ForeignKeyUsageService $fkUsage,
+        protected MaterialFinalizationService $finalizationService
+    ) {
     }
 
     public function index(Request $request)
     {
-        $query = Material::with(['baseUom', 'category.parent']);
+        $query = Material::with(['baseUom', 'category.parent', 'createdByUser', 'initialStock']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
@@ -35,19 +44,45 @@ class MaterialController extends Controller
             $query->where('material_category', $legacyCat);
         }
 
+        if ($uomId = $request->input('uom_id')) {
+            $query->where('base_uom_id', $uomId);
+        }
+
         if ($type = $request->input('material_type') ?? $request->input('type')) {
             $query->where('material_type', $type);
         }
 
-        if ($status = $request->input('status')) {
+        if ($matStatus = $request->input('material_status')) {
+            $query->where('material_status', $matStatus);
+        } elseif ($status = $request->input('status')) {
             $query->where('status', $status);
         }
 
-        $perPage = (int) $request->input('per_page', 10);
+        foreach ([
+            'purchase_applicable',
+            'production_consumption_applicable',
+            'production_output_applicable',
+            'inventory_applicable',
+            'sales_applicable',
+            'lot_tracking',
+            'initial_stock_available',
+        ] as $boolFilter) {
+            $val = $request->input($boolFilter);
+            if ($val !== null && $val !== '') {
+                $query->where($boolFilter, in_array((string) $val, ['1', 'true', 'yes', 'Yes'], true));
+            }
+        }
+
+        if ($createdDate = $request->input('created_date')) {
+            $query->whereDate('created_at', $createdDate);
+        }
+
+        $perPage = (int) $request->input('per_page', 12);
         $materials = $query->latest()->paginate($perPage)->withQueryString();
         $categories = MaterialCategory::dropdownOptions();
+        $uoms = Uom::dropdownOptions(true);
 
-        return view('masters.materials.index', compact('materials', 'categories'));
+        return view('masters.materials.index', compact('materials', 'categories', 'uoms'));
     }
 
     public function create()
@@ -55,139 +90,354 @@ class MaterialController extends Controller
         $uoms = Uom::dropdownOptions(true);
         $categories = MaterialCategory::dropdownOptions();
         $categoryMeta = $this->buildCategoryMetaMap($categories);
+        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $warehouseLocationsMap = $this->buildWarehouseLocationsMap($warehouses);
 
-        return view('masters.materials.create', compact('uoms', 'categories', 'categoryMeta'));
+        return view('masters.materials.create', compact(
+            'uoms',
+            'categories',
+            'categoryMeta',
+            'warehouses',
+            'warehouseLocationsMap'
+        ));
     }
 
     public function store(Request $request)
     {
-        if ($request->has('storage_conditions') && !$request->has('storage_condition')) {
-            $request->merge(['storage_condition' => $request->input('storage_conditions')]);
+        $this->normalizeInputs($request);
+        $saveAction = $request->input('save_action', 'finalize');
+
+        $rules = [
+            'material_code'                     => 'nullable|string|max:30',
+            'name'                              => 'required|string|max:150',
+            'category_id'                       => 'required|exists:material_categories,id',
+            'material_type'                     => 'required|in:Solid,Liquid,Powder,Gas',
+            'grade'                             => 'nullable|string|max:50',
+            'description'                       => 'nullable|string|max:2000',
+            'specification'                     => 'nullable|string|max:2000',
+            'base_uom_id'                       => 'required|exists:uoms,id',
+            'alternate_uom_id'                  => 'nullable|exists:uoms,id',
+            'conversion_factor'                 => 'nullable|numeric|min:0.0001',
+            'purchase_applicable'               => 'nullable|boolean',
+            'production_consumption_applicable' => 'nullable|boolean',
+            'production_output_applicable'      => 'nullable|boolean',
+            'inventory_applicable'              => 'nullable|boolean',
+            'sales_applicable'                  => 'nullable|boolean',
+            'reusable_recoverable'              => 'nullable|boolean',
+            'qc_required'                       => 'nullable|boolean',
+            'lot_tracking'                      => 'nullable|boolean',
+            'is_hazardous'                      => 'nullable|boolean',
+            'shelf_life_applicable'             => 'nullable|boolean',
+            'shelf_life_days'                   => 'nullable|integer|min:1',
+            'shelf_life'                        => 'nullable|integer|min:1',
+            'storage_condition'                 => 'nullable|string|max:1000',
+            'hsn_code'                          => 'nullable|string|max:20',
+            'gst_applicable'                    => 'nullable|boolean',
+            'gst_rate'                          => 'nullable|numeric|min:0|max:100',
+            'cess_applicable'                   => 'nullable|boolean',
+            'cess_rate'                         => 'nullable|numeric|min:0|max:100',
+            'gst_effective_from'                => 'nullable|date',
+            'min_stock'                         => 'nullable|numeric|min:0',
+            'reorder_level'                     => 'nullable|numeric|min:0',
+            'max_stock_level'                   => 'nullable|numeric|min:0',
+            'remarks'                           => 'nullable|string|max:2000',
+            'initial_stock_available'           => 'nullable|boolean',
+            'initial_stock_date'                => 'nullable|date',
+            'initial_stock_remarks'             => 'nullable|string|max:1000',
+            'initial_stock_rows'                => 'nullable|array',
+        ];
+
+        $validated = $request->validate($rules);
+
+        if ($saveAction === 'draft') {
+            $material = $this->finalizationService->saveDraft($validated, null, Auth::user());
+            return redirect()->route('masters.materials.index')
+                ->with('success', "Material '{$material->name}' ({$material->material_code}) saved as Draft.");
         }
 
-        $this->resolveCategoryBackwardCompat($request);
+        $finalized = \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+            $material = $this->finalizationService->saveDraft($validated, null, Auth::user());
+            return $this->finalizationService->finalize($material, null, Auth::user());
+        });
 
-        $validated = $request->validate([
-            'material_code'     => 'required|string|max:30|unique:materials,material_code',
-            'name'              => 'required|string|max:150',
-            'category_id'       => 'required|exists:material_categories,id',
-            'material_type'     => 'required|in:Solid,Liquid,Powder,Gas',
-            'grade'             => 'nullable|string|max:50',
-            'hsn_code'          => 'nullable|string|max:20',
-            'base_uom_id'       => 'required|exists:uoms,id',
-            'alternate_uom_id'  => 'nullable|exists:uoms,id',
-            'conversion_factor' => 'nullable|numeric|min:0.0001',
-            'shelf_life'        => 'nullable|integer|min:1',
-            'storage_condition' => 'nullable|string',
-            'min_stock'         => 'nullable|numeric|min:0',
-            'status'            => 'required|in:Active,Inactive',
-        ]);
+        $msg = $finalized->initial_stock_posted
+            ? "Material '{$finalized->name}' finalized and Initial Stock posted successfully."
+            : "Material '{$finalized->name}' finalized successfully.";
 
-        $category = MaterialCategory::findOrFail($validated['category_id']);
-        if ($category->status !== 'Active') {
-            return back()->withInput()->withErrors([
-                'category_id' => ['Selected Material Category must be Active.'],
-            ]);
-        }
-
-        $validated['material_category'] = $request->input('material_category') ?: 'Raw';
-        $validated['lot_tracking'] = $request->boolean('lot_tracking', (bool) $category->inventory_applicable);
-        $validated['qc_required'] = $category->qc_applicable
-            ? $request->boolean('qc_required', false)
-            : false;
-
-        $material = Material::create($validated);
-        AuditService::log('masters', $material->material_code, 'create', null, $material->toArray(), 'Created material');
-
-        return redirect()->route('masters.materials.index')->with('success', "Material '{$material->name}' created successfully.");
+        return redirect()->route('masters.materials.index')->with('success', $msg);
     }
 
     public function show(Material $material)
     {
-        $material->load(['baseUom', 'category.parent', 'stockLots']);
-        return view('masters.materials.show', compact('material'));
+        $material->load([
+            'baseUom',
+            'category.parent',
+            'initialStock.details.warehouse',
+            'initialStock.details.storageLocation',
+            'initialStock.uom',
+            'finalizedByUser',
+            'createdByUser',
+            'auditLogs.performedByUser',
+            'stockLots.warehouse',
+            'stockLots.storageLocation',
+        ]);
+
+        $lots = $material->stockLots;
+        $physicalStock = (float) $lots->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+        $reservedStock = (float) $lots->sum('reserved_qty');
+        $availableStock = (float) $lots->whereIn('qc_status', ['QC Approved', 'Released'])
+            ->filter(fn($l) => !$l->expiry_date || !$l->expiry_date->isPast())
+            ->sum('available_qty');
+        $qcPendingStock = (float) $lots->where('qc_status', 'QC Pending')->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+        $qcHoldStock = (float) $lots->where('qc_status', 'QC Hold')->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+        $qcRejectedStock = (float) $lots->where('qc_status', 'QC Rejected')->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+        $expiredStock = (float) $lots->filter(fn($l) => $l->expiry_date && $l->expiry_date->isPast())
+            ->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+
+        $warehouseSummary = $lots->groupBy('warehouse_id')->map(function ($grp) {
+            $wh = $grp->first()->warehouse;
+            return [
+                'warehouse_name' => $wh?->name ?? 'Unknown',
+                'warehouse_code' => $wh?->code ?? '-',
+                'physical'       => (float) $grp->sum(fn($l) => (float) $l->available_qty + (float) $l->reserved_qty),
+                'reserved'       => (float) $grp->sum('reserved_qty'),
+                'available'      => (float) $grp->whereIn('qc_status', ['QC Approved', 'Released'])->sum('available_qty'),
+            ];
+        })->values();
+
+        return view('masters.materials.show', compact(
+            'material',
+            'physicalStock',
+            'reservedStock',
+            'availableStock',
+            'qcPendingStock',
+            'qcHoldStock',
+            'qcRejectedStock',
+            'expiredStock',
+            'warehouseSummary'
+        ));
     }
 
     public function edit(Material $material)
     {
+        $material->load(['initialStock.details.warehouse', 'initialStock.details.storageLocation']);
         $uoms = Uom::dropdownOptions(true, $material->base_uom_id);
         $categories = MaterialCategory::dropdownOptions($material->category_id);
         $categoryMeta = $this->buildCategoryMetaMap($categories);
+        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $warehouseLocationsMap = $this->buildWarehouseLocationsMap($warehouses);
+        $hasOperationalDeps = $material->hasOperationalDependencies() || $material->initial_stock_posted;
 
-        return view('masters.materials.edit', compact('material', 'uoms', 'categories', 'categoryMeta'));
+        return view('masters.materials.edit', compact(
+            'material',
+            'uoms',
+            'categories',
+            'categoryMeta',
+            'warehouses',
+            'warehouseLocationsMap',
+            'hasOperationalDeps'
+        ));
     }
 
     public function update(Request $request, Material $material)
     {
-        if ($request->has('storage_conditions') && !$request->has('storage_condition')) {
-            $request->merge(['storage_condition' => $request->input('storage_conditions')]);
+        $this->normalizeInputs($request, $material);
+        $saveAction = $request->input('save_action', $material->isDraft() ? 'draft' : 'update');
+
+        $rules = [
+            'material_code'                     => 'nullable|string|max:30',
+            'name'                              => 'required|string|max:150',
+            'category_id'                       => 'required|exists:material_categories,id',
+            'material_type'                     => 'required|in:Solid,Liquid,Powder,Gas',
+            'grade'                             => 'nullable|string|max:50',
+            'description'                       => 'nullable|string|max:2000',
+            'specification'                     => 'nullable|string|max:2000',
+            'base_uom_id'                       => 'nullable|exists:uoms,id',
+            'alternate_uom_id'                  => 'nullable|exists:uoms,id',
+            'conversion_factor'                 => 'nullable|numeric|min:0.0001',
+            'purchase_applicable'               => 'nullable|boolean',
+            'production_consumption_applicable' => 'nullable|boolean',
+            'production_output_applicable'      => 'nullable|boolean',
+            'inventory_applicable'              => 'nullable|boolean',
+            'sales_applicable'                  => 'nullable|boolean',
+            'reusable_recoverable'              => 'nullable|boolean',
+            'qc_required'                       => 'nullable|boolean',
+            'lot_tracking'                      => 'nullable|boolean',
+            'is_hazardous'                      => 'nullable|boolean',
+            'shelf_life_applicable'             => 'nullable|boolean',
+            'shelf_life_days'                   => 'nullable|integer|min:1',
+            'shelf_life'                        => 'nullable|integer|min:1',
+            'storage_condition'                 => 'nullable|string|max:1000',
+            'hsn_code'                          => 'nullable|string|max:20',
+            'gst_applicable'                    => 'nullable|boolean',
+            'gst_rate'                          => 'nullable|numeric|min:0|max:100',
+            'cess_applicable'                   => 'nullable|boolean',
+            'cess_rate'                         => 'nullable|numeric|min:0|max:100',
+            'gst_effective_from'                => 'nullable|date',
+            'min_stock'                         => 'nullable|numeric|min:0',
+            'reorder_level'                     => 'nullable|numeric|min:0',
+            'max_stock_level'                   => 'nullable|numeric|min:0',
+            'remarks'                           => 'nullable|string|max:2000',
+            'status'                            => 'nullable|in:Active,Inactive',
+            'initial_stock_available'           => 'nullable|boolean',
+            'initial_stock_date'                => 'nullable|date',
+            'initial_stock_remarks'             => 'nullable|string|max:1000',
+            'initial_stock_rows'                => 'nullable|array',
+        ];
+
+        $validated = $request->validate($rules);
+
+        if ($material->isDraft()) {
+            if ($saveAction === 'finalize') {
+                $finalized = $this->finalizationService->finalize($material, $validated, Auth::user());
+                $msg = $finalized->initial_stock_posted
+                    ? "Material '{$finalized->name}' finalized and Initial Stock posted successfully."
+                    : "Material '{$finalized->name}' finalized successfully.";
+                return redirect()->route('masters.materials.index')->with('success', $msg);
+            }
+
+            $saved = $this->finalizationService->saveDraft($validated, $material, Auth::user());
+            return redirect()->route('masters.materials.index')
+                ->with('success', "Draft material '{$saved->name}' updated (no stock posted).");
         }
 
-        $this->resolveCategoryBackwardCompat($request, $material);
+        // Finalized or Inactive material update (Initial Stock cannot be touched)
+        $updated = $this->finalizationService->updateFinalized($material, $validated, Auth::user());
 
-        $validated = $request->validate([
-            'name'              => 'required|string|max:150',
-            'category_id'       => 'required|exists:material_categories,id',
-            'material_type'     => 'required|in:Solid,Liquid,Powder,Gas',
-            'grade'             => 'nullable|string|max:50',
-            'hsn_code'          => 'nullable|string|max:20',
-            'base_uom_id'       => 'required|exists:uoms,id',
-            'alternate_uom_id'  => 'nullable|exists:uoms,id',
-            'conversion_factor' => 'nullable|numeric|min:0.0001',
-            'shelf_life'        => 'nullable|integer|min:1',
-            'storage_condition' => 'nullable|string',
-            'min_stock'         => 'nullable|numeric|min:0',
-            'status'            => 'required|in:Active,Inactive',
-        ]);
+        return redirect()->route('masters.materials.index')
+            ->with('success', "Material '{$updated->name}' updated successfully.");
+    }
 
-        $category = MaterialCategory::findOrFail($validated['category_id']);
-        if ((int) $validated['category_id'] !== (int) $material->category_id && $category->status !== 'Active') {
-            return back()->withInput()->withErrors([
-                'category_id' => ['Selected Material Category must be Active.'],
-            ]);
-        }
+    public function finalize(Request $request, Material $material)
+    {
+        $finalized = $this->finalizationService->finalize($material, null, Auth::user());
+        $msg = $finalized->initial_stock_posted
+            ? "Material '{$finalized->name}' finalized and Initial Stock posted to Inventory."
+            : "Material '{$finalized->name}' finalized and activated for operations.";
 
-        $validated['material_category'] = $material->material_category ?: 'Raw';
-        $validated['lot_tracking'] = $request->has('lot_tracking')
-            ? $request->boolean('lot_tracking')
-            : (bool) $material->lot_tracking;
-        $validated['qc_required'] = $category->qc_applicable
-            ? $request->boolean('qc_required', (bool) $material->qc_required)
-            : false;
-
-        $old = $material->toArray();
-        $material->update($validated);
-        AuditService::log('masters', $material->material_code, 'update', $old, $material->toArray(), 'Updated material');
-
-        return redirect()->route('masters.materials.index')->with('success', "Material '{$material->name}' updated successfully.");
+        return redirect()->route('masters.materials.index')->with('success', $msg);
     }
 
     public function destroy(Material $material)
     {
-        if ($this->fkUsage->isInUse('materials', $material->id)) {
-            return back()->with('error', 'This record is already used and cannot be deleted. You can deactivate it.');
+        if ($material->initial_stock_posted || $this->fkUsage->isInUse('materials', $material->id, 'id', [], ['material_audit_logs', 'material_initial_stocks'])) {
+            $msg = 'This material has posted initial stock or operational references and cannot be deleted. Deactivate it instead.';
+            if (request()->wantsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return back()->with('error', $msg);
         }
 
         try {
             $old = $material->toArray();
+            $this->finalizationService->recordAudit($material, 'Delete', null, json_encode($old), null, Auth::user());
+            $material->initialStock()?->delete();
             $material->delete();
             AuditService::log('masters', $material->material_code, 'delete', $old, null, 'Deleted material');
 
+            if (request()->wantsJson()) {
+                return response()->json(['success' => true, 'message' => 'Material deleted successfully.']);
+            }
             return redirect()->route('masters.materials.index')->with('success', 'Material deleted successfully.');
         } catch (\Illuminate\Database\QueryException $e) {
+            if (request()->wantsJson()) {
+                return response()->json(['success' => false, 'message' => 'This record is already used and cannot be deleted.'], 422);
+            }
             return back()->with('error', 'This record is already used and cannot be deleted. You can deactivate it.');
         }
     }
 
     public function toggleStatus(Material $material)
     {
-        $old = $material->status;
-        $material->status = ($material->status === 'Active') ? 'Inactive' : 'Active';
+        if ($material->isDraft()) {
+            return redirect()->back()->with('error', 'Draft materials cannot be toggled directly. Please finalize the material first.');
+        }
+
+        $oldStatus = $material->status;
+        $newStatus = ($oldStatus === 'Active') ? 'Inactive' : 'Active';
+
+        if ($newStatus === 'Inactive') {
+            $openStock = (float) $material->stockLots()->where('status', 'Active')->sum('available_qty');
+            // Allow deactivation while preserving historical records, or note stock in audit
+            $reason = $openStock > 0 ? "Deactivated with {$openStock} stock balance preserved" : 'Deactivated material';
+        } else {
+            $reason = 'Activated material';
+        }
+
+        $material->status = $newStatus;
+        $material->material_status = $newStatus === 'Active' ? Material::STATUS_FINALIZED : Material::STATUS_INACTIVE;
+        $material->updated_by = Auth::id();
         $material->save();
 
-        AuditService::log('masters', $material->material_code, 'status_change', ['status' => $old], ['status' => $material->status], 'Toggled material status');
+        $this->finalizationService->recordAudit($material, $newStatus === 'Active' ? 'Activate' : 'Deactivate', 'status', $oldStatus, $newStatus, Auth::user());
+        AuditService::log('masters', $material->material_code, 'status_change', ['status' => $oldStatus], ['status' => $newStatus], $reason);
 
-        return redirect()->back()->with('success', "Material '{$material->name}' status updated to {$material->status}.");
+        return redirect()->back()->with('success', "Material '{$material->name}' status updated to {$material->material_status}.");
+    }
+
+    public function warehouseLocations(Warehouse $warehouse)
+    {
+        $hasInvCol = Schema::hasColumn('storage_locations', 'is_inventory_storage');
+        $locations = StorageLocation::where('warehouse_id', $warehouse->id)
+            ->where('status', 'Active')
+            ->when($hasInvCol, fn($q) => $q->where('is_inventory_storage', true))
+            ->orderBy('location_code')
+            ->get(['id', 'location_code', 'name']);
+
+        return response()->json([
+            'warehouse_id'               => $warehouse->id,
+            'detailed_location_tracking' => $warehouse->supportsDetailedLocationTracking(),
+            'locations'                  => $locations,
+        ]);
+    }
+
+    public function initialStockReport(Request $request)
+    {
+        $query = MaterialInitialStockDetail::with([
+            'initialStock.material.baseUom',
+            'initialStock.material.finalizedByUser',
+            'warehouse',
+            'storageLocation',
+            'lot',
+        ])->whereHas('initialStock', fn($q) => $q->where('posting_status', 'Posted'));
+
+        if ($search = trim((string) $request->input('search'))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('lot_number', 'like', "%{$search}%")
+                  ->orWhereHas('initialStock.material', fn($mq) => $mq->where('name', 'like', "%{$search}%")->orWhere('material_code', 'like', "%{$search}%"));
+            });
+        }
+
+        if ($warehouseId = $request->input('warehouse_id')) {
+            $query->where('warehouse_id', $warehouseId);
+        }
+
+        $rows = $query->latest('id')->paginate(25)->withQueryString();
+        $warehouses = Warehouse::orderBy('name')->get();
+
+        return view('masters.materials.initial-stock-report', compact('rows', 'warehouses'));
+    }
+
+    protected function normalizeInputs(Request $request, ?Material $existing = null): void
+    {
+        if ($request->has('storage_conditions') && !$request->has('storage_condition')) {
+            $request->merge(['storage_condition' => $request->input('storage_conditions')]);
+        }
+        if ($request->has('storage_instructions') && !$request->has('storage_condition')) {
+            $request->merge(['storage_condition' => $request->input('storage_instructions')]);
+        }
+        if ($request->has('shelf_life') && !$request->has('shelf_life_days')) {
+            $request->merge(['shelf_life_days' => $request->input('shelf_life')]);
+        }
+        if (!$request->has('shelf_life_applicable') && $request->filled('shelf_life_days')) {
+            $request->merge(['shelf_life_applicable' => 1]);
+        }
+
+        $this->resolveCategoryBackwardCompat($request, $existing);
+
+        if (!$request->filled('base_uom_id') && $existing) {
+            $request->merge(['base_uom_id' => $existing->base_uom_id]);
+        }
     }
 
     protected function resolveCategoryBackwardCompat(Request $request, ?Material $existing = null): void
@@ -228,6 +478,31 @@ class MaterialController extends Controller
                 'inventory_applicable'              => (bool) $cat->inventory_applicable,
                 'sales_applicable'                  => (bool) $cat->sales_applicable,
                 'qc_applicable'                     => (bool) $cat->qc_applicable,
+            ];
+        }
+        return $map;
+    }
+
+    protected function buildWarehouseLocationsMap($warehouses): array
+    {
+        $hasInvCol = Schema::hasColumn('storage_locations', 'is_inventory_storage');
+        $map = [];
+        foreach ($warehouses as $wh) {
+            $locs = StorageLocation::where('warehouse_id', $wh->id)
+                ->where('status', 'Active')
+                ->when($hasInvCol, fn($q) => $q->where('is_inventory_storage', true))
+                ->orderBy('location_code')
+                ->get(['id', 'location_code', 'name'])
+                ->map(fn($l) => [
+                    'id'    => $l->id,
+                    'label' => "{$l->location_code} - {$l->name}",
+                ])
+                ->values()
+                ->all();
+
+            $map[$wh->id] = [
+                'detailed_location_tracking' => $wh->supportsDetailedLocationTracking(),
+                'locations'                  => $locs,
             ];
         }
         return $map;

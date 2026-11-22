@@ -123,15 +123,30 @@ class PurchaseOrderController extends Controller
         $subtotal = 0;
         $taxTotal = 0;
         $lineRates = [];
-        foreach ($validated['items'] as $item) {
+        $gstOverrides = [];
+        $poMaterials = Material::whereIn('id', collect($validated['items'])->pluck('material_id')->filter())->get()->keyBy('id');
+        foreach ($validated['items'] as $idx => $item) {
             $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
             $lineSub = round($qty * (float) $item['unit_price'], 2);
-            $taxRate = (float) ($item['tax_percent'] ?? 0);
+            $matObj = $poMaterials->get($item['material_id']);
+            $defaultGst = $matObj ? $matObj->effectiveGstRate() : 0.0;
+            $taxRate = isset($item['tax_percent']) && $item['tax_percent'] !== '' && $item['tax_percent'] !== null
+                ? (float) $item['tax_percent']
+                : $defaultGst;
+            if ($matObj && $matObj->gst_applicable && abs($taxRate - $defaultGst) > 0.001) {
+                $gstOverrides[] = "Line " . ($idx + 1) . " ({$matObj->material_code}): {$defaultGst}% -> {$taxRate}%";
+            }
             $lineTax = round($lineSub * ($taxRate / 100), 2);
 
             $subtotal += $lineSub;
             $taxTotal += $lineTax;
-            $lineRates[] = ['material_id' => (int) $item['material_id'], 'tax_percent' => $taxRate, 'taxable' => $lineSub, 'tax' => $lineTax];
+            $lineRates[] = [
+                'material_id' => (int) $item['material_id'],
+                'hsn_code'    => $matObj?->hsn_code,
+                'tax_percent' => $taxRate,
+                'taxable'     => $lineSub,
+                'tax'         => $lineTax,
+            ];
         }
 
         $supplier = Supplier::findOrFail($validated['supplier_id']);
@@ -153,7 +168,7 @@ class PurchaseOrderController extends Controller
 
         $poNumber = $this->docService->generate('PO');
 
-        $po = DB::transaction(function () use ($validated, $poNumber, $subtotal, $taxTotal, $gst) {
+        $po = DB::transaction(function () use ($validated, $poNumber, $subtotal, $taxTotal, $gst, $poMaterials, $gstOverrides) {
             $grandTotal = $subtotal + $taxTotal;
             $prId = $validated['pr_id'] ?? $validated['purchase_requisition_id'] ?? null;
             $poDate = $validated['order_date'] ?? now()->toDateString();
@@ -190,7 +205,11 @@ class PurchaseOrderController extends Controller
                 $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
                 $rate = (float) $item['unit_price'];
                 $lineSub = round($qty * $rate, 2);
-                $taxRate = (float) ($item['tax_percent'] ?? 0);
+                $matObj = $poMaterials->get($item['material_id']);
+                $defaultGst = $matObj ? $matObj->effectiveGstRate() : 0.0;
+                $taxRate = isset($item['tax_percent']) && $item['tax_percent'] !== '' && $item['tax_percent'] !== null
+                    ? (float) $item['tax_percent']
+                    : $defaultGst;
                 $lineTax = round($lineSub * ($taxRate / 100), 2);
 
                 PurchaseOrderItem::create([
@@ -208,6 +227,9 @@ class PurchaseOrderController extends Controller
                 ]);
             }
 
+            if (!empty($gstOverrides)) {
+                AuditService::log('purchase', $order->po_number, 'gst_rate_override', null, ['overrides' => $gstOverrides], 'PO line GST rate differed from Material Master default');
+            }
             AuditService::log('purchase', $order->po_number, 'create_po', null, $order->toArray(), 'Created purchase order');
             return $order;
         });
@@ -296,15 +318,30 @@ class PurchaseOrderController extends Controller
         $subtotal = 0;
         $taxTotal = 0;
         $lineRates = [];
-        foreach ($validated['items'] as $item) {
+        $gstOverrides = [];
+        $poMaterials = Material::whereIn('id', collect($validated['items'])->pluck('material_id')->filter())->get()->keyBy('id');
+        foreach ($validated['items'] as $idx => $item) {
             $qty = (float) ($item['quantity'] ?? $item['ordered_qty'] ?? 0);
             $lineSub = round($qty * (float) $item['unit_price'], 2);
-            $taxRate = (float) ($item['tax_percent'] ?? 0);
+            $matObj = $poMaterials->get($item['material_id']);
+            $defaultGst = $matObj ? $matObj->effectiveGstRate() : 0.0;
+            $taxRate = isset($item['tax_percent']) && $item['tax_percent'] !== '' && $item['tax_percent'] !== null
+                ? (float) $item['tax_percent']
+                : $defaultGst;
+            if ($matObj && $matObj->gst_applicable && abs($taxRate - $defaultGst) > 0.001) {
+                $gstOverrides[] = "Line " . ($idx + 1) . " ({$matObj->material_code}): {$defaultGst}% -> {$taxRate}%";
+            }
             $lineTax = round($lineSub * ($taxRate / 100), 2);
 
             $subtotal += $lineSub;
             $taxTotal += $lineTax;
-            $lineRates[] = ['material_id' => (int) $item['material_id'], 'tax_percent' => $taxRate, 'taxable' => $lineSub, 'tax' => $lineTax];
+            $lineRates[] = [
+                'material_id' => (int) $item['material_id'],
+                'hsn_code'    => $matObj?->hsn_code,
+                'tax_percent' => $taxRate,
+                'taxable'     => $lineSub,
+                'tax'         => $lineTax,
+            ];
         }
 
         $supplier = Supplier::findOrFail($validated['supplier_id']);

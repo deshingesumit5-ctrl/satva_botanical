@@ -12,8 +12,12 @@ use App\Http\Controllers\NotificationController;
 
 // Masters
 use App\Http\Controllers\Masters\PlantController;
+use App\Http\Controllers\Masters\CompanyController;
 use App\Http\Controllers\Masters\DepartmentController;
 use App\Http\Controllers\Masters\WarehouseController;
+use App\Http\Controllers\Masters\LocationTypeController;
+use App\Http\Controllers\Masters\LocationStructureController;
+use App\Http\Controllers\Masters\BulkLocationController;
 use App\Http\Controllers\Masters\StorageLocationController;
 use App\Http\Controllers\Masters\UomController;
 use App\Http\Controllers\Masters\ProductCategoryController;
@@ -47,6 +51,7 @@ use App\Http\Controllers\Purchase\GrnController;
 
 // Inventory
 use App\Http\Controllers\Inventory\InventoryDashboardController;
+use App\Http\Controllers\Inventory\InventoryLocationMappingController;
 use App\Http\Controllers\Inventory\StockController;
 use App\Http\Controllers\Inventory\StockTransferController;
 use App\Http\Controllers\Inventory\StockAdjustmentController;
@@ -127,15 +132,39 @@ Route::middleware(['auth', 'permission'])->group(function () {
     // MASTERS
     // =========================================================================
     Route::prefix('masters')->name('masters.')->group(function () {
+        Route::resource('companies', CompanyController::class);
+        Route::post('companies/{company}/toggle-status', [CompanyController::class, 'toggleStatus'])->name('companies.toggle-status');
+
         Route::resource('plants', PlantController::class);
         Route::post('plants/{plant}/toggle-status', [PlantController::class, 'toggleStatus'])->name('plants.toggle-status');
 
         Route::resource('departments', DepartmentController::class);
         Route::post('departments/{department}/toggle-status', [DepartmentController::class, 'toggleStatus'])->name('departments.toggle-status');
 
+        Route::post('warehouses/types', [WarehouseController::class, 'storeType'])->name('warehouses.types.store');
         Route::resource('warehouses', WarehouseController::class);
         Route::post('warehouses/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])->name('warehouses.toggle-status');
 
+        Route::resource('location-types', LocationTypeController::class);
+        Route::post('location-types/{locationType}/toggle-status', [LocationTypeController::class, 'toggleStatus'])->name('location-types.toggle-status');
+
+        Route::get('location-structures/warehouse-info/{warehouse}', [LocationStructureController::class, 'warehouseInfo'])->name('location-structures.warehouse-info');
+        Route::post('location-structures/{locationStructure}/confirm', [LocationStructureController::class, 'confirm'])->name('location-structures.confirm');
+        Route::post('location-structures/{locationStructure}/activate', [LocationStructureController::class, 'activate'])->name('location-structures.activate');
+        Route::post('location-structures/{locationStructure}/deactivate', [LocationStructureController::class, 'deactivate'])->name('location-structures.deactivate');
+        Route::post('location-structures/{locationStructure}/new-version', [LocationStructureController::class, 'newVersion'])->name('location-structures.new-version');
+        Route::resource('location-structures', LocationStructureController::class);
+
+        Route::get('bulk-locations/warehouse-config/{warehouse}', [BulkLocationController::class, 'warehouseConfig'])->name('bulk-locations.warehouse-config');
+        Route::post('bulk-locations/{bulkLocation}/start', [BulkLocationController::class, 'start'])->name('bulk-locations.start');
+        Route::post('bulk-locations/{bulkLocation}/retry', [BulkLocationController::class, 'retry'])->name('bulk-locations.retry');
+        Route::get('bulk-locations/{bulkLocation}/progress', [BulkLocationController::class, 'progress'])->name('bulk-locations.progress');
+        Route::resource('bulk-locations', BulkLocationController::class)->only(['index', 'create', 'store', 'show']);
+
+        Route::get('locations/tree-nodes', [StorageLocationController::class, 'treeNodes'])->name('locations.tree-nodes');
+        Route::get('locations/parent-candidates/{warehouse}', [StorageLocationController::class, 'parentCandidates'])->name('locations.parent-candidates');
+        Route::post('locations/bulk-action', [StorageLocationController::class, 'bulkAction'])->name('locations.bulk-action');
+        Route::get('locations/export-csv', [StorageLocationController::class, 'exportCsv'])->name('locations.export-csv');
         Route::resource('locations', StorageLocationController::class);
         Route::post('locations/{location}/toggle-status', [StorageLocationController::class, 'toggleStatus'])->name('locations.toggle-status');
 
@@ -151,6 +180,9 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('products', ProductController::class);
         Route::post('products/{product}/toggle-status', [ProductController::class, 'toggleStatus'])->name('products.toggle-status');
 
+        Route::get('materials/warehouse-locations/{warehouse}', [MaterialController::class, 'warehouseLocations'])->name('materials.warehouse-locations');
+        Route::get('materials/reports/initial-stock', [MaterialController::class, 'initialStockReport'])->name('materials.initial-stock-report');
+        Route::post('materials/{material}/finalize', [MaterialController::class, 'finalize'])->name('materials.finalize');
         Route::resource('materials', MaterialController::class);
         Route::post('materials/{material}/toggle-status', [MaterialController::class, 'toggleStatus'])->name('materials.toggle-status');
 
@@ -266,6 +298,12 @@ Route::middleware(['auth', 'permission'])->group(function () {
     // =========================================================================
     Route::prefix('inventory')->name('inventory.')->group(function () {
         Route::get('dashboard', [InventoryDashboardController::class, 'index'])->name('dashboard');
+
+        Route::get('location-mapping', [InventoryLocationMappingController::class, 'index'])->name('location-mapping.index');
+        Route::get('location-mapping/fifo-suggestions', [InventoryLocationMappingController::class, 'fifoSuggestions'])->name('location-mapping.fifo-suggestions');
+        Route::post('location-mapping/reserve', [InventoryLocationMappingController::class, 'reserve'])->name('location-mapping.reserve');
+        Route::post('location-mapping/reservations/{reservation}/release', [InventoryLocationMappingController::class, 'releaseReservation'])->name('location-mapping.release-reservation');
+        Route::post('location-mapping/transactions/{transaction}/reverse', [InventoryLocationMappingController::class, 'reverseTransaction'])->name('location-mapping.reverse-transaction');
 
         Route::get('stock', [StockController::class, 'index'])->name('stock.index');
         Route::get('stock/ledger', [StockController::class, 'ledger'])->name('stock.ledger');

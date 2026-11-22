@@ -37,12 +37,17 @@ class CompanySettingController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
+            'company_code' => 'nullable|string|max:30',
             'company_name' => 'required|string|max:150',
+            'short_name' => 'nullable|string|max:60',
             'address' => 'nullable|string',
+            'communication_address' => 'nullable|string',
             'city' => 'nullable|string|max:100',
             'state' => 'nullable|string|max:100',
             'state_id' => 'nullable|exists:state_master,id',
+            'country' => 'nullable|string|max:100',
             'pincode' => 'nullable|string|max:20',
+            'contact_person' => 'nullable|string|max:100',
             'contact_number' => 'nullable|digits:10',
             'phone' => 'nullable|digits:10',
             'email' => 'nullable|email|max:100',
@@ -56,6 +61,7 @@ class CompanySettingController extends Controller
             'gst_registrations.*.status' => 'nullable|in:Active,Inactive',
             'gst_registrations.*.is_default' => 'nullable',
             'pan' => ['nullable', 'string', 'size:10', 'regex:/^[A-Za-z0-9]{10}$/'],
+            'cin_no' => 'nullable|string|max:40',
             'drug_license_no' => 'nullable|string|max:100',
             'website' => 'nullable|string|max:150',
             'default_currency' => 'nullable|string|max:10',

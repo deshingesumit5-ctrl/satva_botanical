@@ -479,6 +479,207 @@ window.isModalEligibleFormUrl = function (rawUrl) {
  * - modal-lg (~860px, 2-3 columns) for multi-column masters/forms (Recipe, Opening Stock, Product, Material, Supplier, Customer, Equipment, Parameter, QC Test, Stage, Warehouse, Location, User, Plans, Batches, Transfers, Adjustments, Costing, Commercial)
  * - standard (~650px) for short forms
  */
+document.addEventListener('click', async function (e) {
+    const toggleBtn = e.target.closest('#toggleNewWhTypeBtn');
+    if (toggleBtn) {
+        const box = document.getElementById('inlineNewWhTypeBox');
+        const input = document.getElementById('newWhTypeNameInput');
+        if (box) {
+            box.classList.toggle('d-none');
+            if (!box.classList.contains('d-none') && input) {
+                input.focus();
+            }
+        }
+        return;
+    }
+
+    const saveBtn = e.target.closest('#saveNewWhTypeBtn');
+    if (saveBtn) {
+        const input = document.getElementById('newWhTypeNameInput');
+        const errEl = document.getElementById('newWhTypeError');
+        const selectEl = document.getElementById('whTypeSelect');
+        const box = document.getElementById('inlineNewWhTypeBox');
+        const name = (input?.value || '').trim();
+        if (!name) {
+            if (errEl) {
+                errEl.textContent = 'Enter a warehouse type name.';
+                errEl.classList.remove('d-none');
+            }
+            return;
+        }
+        if (errEl) errEl.classList.add('d-none');
+        saveBtn.disabled = true;
+        try {
+            const url = saveBtn.dataset.storeUrl || '/masters/warehouses/types';
+            const token = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            const res = await fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': token,
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({ name: name })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = data.message || (data.errors?.name?.[0]) || 'Failed to add type.';
+                    errEl.classList.remove('d-none');
+                }
+            } else if (data.warehouse_type && selectEl) {
+                const wt = data.warehouse_type;
+                const opt = new Option(`${wt.name} (${wt.code})`, wt.id, true, true);
+                selectEl.add(opt);
+                selectEl.value = wt.id;
+                if (typeof window.initSattvaSelects === 'function') {
+                    window.initSattvaSelects(selectEl.closest('form') || document);
+                }
+                if (input) input.value = '';
+                if (box) box.classList.add('d-none');
+            }
+        } catch (err) {
+            if (errEl) {
+                errEl.textContent = 'Network error adding warehouse type.';
+                errEl.classList.remove('d-none');
+            }
+        } finally {
+            saveBtn.disabled = false;
+        }
+    }
+});
+
+window.recalcLocationStructure = function (container) {
+    const root = container || document;
+    const tbody = root.querySelector('#structureLevelsBody');
+    if (!tbody) return;
+    const whSel = root.querySelector('#structureWarehouseSelect');
+    const whOpt = whSel ? whSel.options[whSel.selectedIndex] : null;
+    const whCode = whOpt?.dataset?.code || 'WH';
+
+    const rows = Array.from(tbody.querySelectorAll('tr.structure-level-row'));
+    const countByType = {};
+    const sampleByType = {};
+    let totalExpected = 0;
+
+    rows.forEach((tr, index) => {
+        const seqInput = tr.querySelector('.ls-seq');
+        if (seqInput) seqInput.value = index + 1;
+
+        const typeSel = tr.querySelector('.ls-type');
+        const parentSel = tr.querySelector('.ls-parent');
+        const childrenInput = tr.querySelector('.ls-children');
+        const prefixInput = tr.querySelector('.ls-prefix');
+        const startInput = tr.querySelector('.ls-start');
+        const digitsInput = tr.querySelector('.ls-digits');
+        const fmtSel = tr.querySelector('.ls-format');
+        const sepInput = tr.querySelector('.ls-sep');
+        const expectedBadge = tr.querySelector('.ls-expected-badge');
+        const sampleBadge = tr.querySelector('.ls-sample-code');
+
+        const typeId = typeSel?.value || '';
+        const parentId = parentSel?.value || '';
+        const children = Math.max(0, parseInt(childrenInput?.value || '0', 10));
+
+        const parentCount = parentId ? (countByType[parentId] || 1) : 1;
+        const levelExpected = typeId && children > 0 ? parentCount * children : 0;
+        if (typeId) countByType[typeId] = levelExpected;
+        totalExpected += levelExpected;
+
+        if (expectedBadge) expectedBadge.textContent = levelExpected.toLocaleString();
+
+        const start = Math.max(1, parseInt(startInput?.value || '1', 10));
+        const digits = Math.max(1, parseInt(digitsInput?.value || '2', 10));
+        const prefix = (prefixInput?.value || '').trim();
+        const sep = sepInput?.value ?? '-';
+        const fmt = fmtSel?.value || 'NUMERIC_PADDED';
+
+        let seg = prefix + String(start).padStart(digits, '0');
+        if (fmt === 'NUMERIC') seg = prefix + String(start);
+        else if (fmt === 'ALPHA') seg = prefix + String.fromCharCode(65 + ((start - 1) % 26));
+
+        const parentSample = parentId ? (sampleByType[parentId] || whCode) : whCode;
+        const sampleCode = typeId ? `${parentSample}${sep}${seg}` : '-';
+        if (typeId) sampleByType[typeId] = sampleCode;
+        if (sampleBadge) sampleBadge.textContent = sampleCode;
+    });
+
+    const totalEl = root.querySelector('#structureTotalExpected');
+    const warnEl = root.querySelector('#structureLargeScaleWarning');
+    if (totalEl) totalEl.textContent = totalExpected.toLocaleString();
+    if (warnEl) warnEl.classList.toggle('d-none', totalExpected <= 10000);
+};
+
+document.addEventListener('click', function (e) {
+    const addRowBtn = e.target.closest('#addStructureLevelBtn');
+    if (addRowBtn) {
+        const form = addRowBtn.closest('form') || document;
+        const tbody = form.querySelector('#structureLevelsBody');
+        const tpl = form.querySelector('#structureLevelRowTemplate');
+        if (!tbody || !tpl) return;
+        const nextIdx = tbody.querySelectorAll('tr.structure-level-row').length;
+        const html = tpl.innerHTML.replace(/__IDX__/g, String(nextIdx));
+        const temp = document.createElement('tbody');
+        temp.innerHTML = html.trim();
+        const newRow = temp.firstElementChild;
+        if (newRow) {
+            tbody.appendChild(newRow);
+            if (typeof window.initSattvaSelects === 'function') {
+                window.initSattvaSelects(newRow);
+            }
+            window.recalcLocationStructure(form);
+        }
+        return;
+    }
+
+    const delRowBtn = e.target.closest('.ls-remove-row');
+    if (delRowBtn) {
+        const tbody = delRowBtn.closest('#structureLevelsBody');
+        if (tbody && tbody.querySelectorAll('tr.structure-level-row').length > 1) {
+            const form = delRowBtn.closest('form') || document;
+            delRowBtn.closest('tr.structure-level-row').remove();
+            window.recalcLocationStructure(form);
+        }
+    }
+});
+
+document.addEventListener('change', function (e) {
+    const target = e.target;
+    if (!target) return;
+    if (target.classList.contains('ls-type')) {
+        const row = target.closest('tr.structure-level-row');
+        const opt = target.options[target.selectedIndex];
+        if (row && opt && opt.value) {
+            const prefixInput = row.querySelector('.ls-prefix');
+            const digitsInput = row.querySelector('.ls-digits');
+            const fmtSel = row.querySelector('.ls-format');
+            const sepInput = row.querySelector('.ls-sep');
+            const invSel = row.querySelector('.ls-inv-storage');
+            if (prefixInput && !prefixInput.value) prefixInput.value = opt.dataset.prefix || '';
+            if (digitsInput && opt.dataset.digits) digitsInput.value = opt.dataset.digits;
+            if (fmtSel && opt.dataset.format) {
+                fmtSel.value = opt.dataset.format;
+                if (typeof window.initSattvaSelects === 'function') window.initSattvaSelects(row);
+            }
+            if (sepInput && opt.dataset.separator !== undefined) sepInput.value = opt.dataset.separator;
+            if (invSel && opt.dataset.allowInv !== undefined) {
+                invSel.value = opt.dataset.allowInv;
+                if (typeof window.initSattvaSelects === 'function') window.initSattvaSelects(row);
+            }
+        }
+    }
+    if (target.closest('#structureLevelsBody') || target.id === 'structureWarehouseSelect') {
+        window.recalcLocationStructure(target.closest('form') || document);
+    }
+});
+
+document.addEventListener('input', function (e) {
+    if (e.target && e.target.closest('#structureLevelsBody')) {
+        window.recalcLocationStructure(e.target.closest('form') || document);
+    }
+});
+
 window.resolveModalSizeClasses = function (rawUrl) {
     let path = '';
     try {
@@ -493,7 +694,10 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/purchase/grn') ||
         path.startsWith('/sales/orders') ||
         path.startsWith('/sales/invoices') ||
-        path.startsWith('/masters/products')
+        path.startsWith('/masters/products') ||
+        path.startsWith('/masters/materials') ||
+        path.startsWith('/masters/warehouses') ||
+        path.startsWith('/masters/location-structures')
     ) {
         return ['modal-xl', 'sattva-modal-xl'];
     }
@@ -505,7 +709,7 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/inventory/transfers') ||
         path.startsWith('/inventory/recovery') ||
         path.startsWith('/inventory/waste') ||
-        path.startsWith('/masters/materials') ||
+        path.startsWith('/masters/material-categories') ||
         path.startsWith('/masters/suppliers') ||
         path.startsWith('/masters/customers') ||
         path.startsWith('/masters/equipments') ||
@@ -513,7 +717,11 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/masters/qc-tests') ||
         path.startsWith('/masters/stages') ||
         path.startsWith('/masters/warehouses') ||
+        path.startsWith('/masters/location-types') ||
+        path.startsWith('/masters/bulk-locations') ||
         path.startsWith('/masters/locations') ||
+        path.startsWith('/masters/states') ||
+        path.startsWith('/masters/companies') ||
         path.startsWith('/admin/users') ||
         path.startsWith('/production/plans') ||
         path.startsWith('/production/batches') ||
@@ -718,11 +926,13 @@ window.submitModalFormAjax = async function (form) {
     const isEdit = methodOverride === 'PUT' || methodOverride === 'PATCH' || form.dataset.isEdit === '1';
 
     // Show Square Confirmation Banner ("Do you want to update this?") ABOVE the form modal on Edit
-    if (isEdit && form.dataset.editConfirmed !== '1') {
-        window.confirmEdit('Do you want to update this?', form);
+    if (isEdit && form.dataset.editConfirmed !== '1' && form.dataset.skipConfirm !== '1') {
+        const confirmTitle = form.dataset.confirmTitle || 'Do you want to update this?';
+        window.confirmEdit(confirmTitle, form);
         return;
     }
     delete form.dataset.editConfirmed;
+    delete form.dataset.skipConfirm;
 
     window.clearFormValidationErrors(form);
 
@@ -892,12 +1102,20 @@ window.openUrlInFormModal = async function (url) {
         form.dataset.isEdit = isEdit ? '1' : '0';
         form.classList.add('sattva-ajax-form');
 
+        // Remove any previous dynamic draft button in modal footer
+        const modalFooter = document.getElementById('sattvaDynamicFormModalFooter');
+        if (modalFooter) {
+            modalFooter.querySelectorAll('.sattva-dynamic-extra-btn').forEach(b => b.remove());
+        }
+
         // Extract submit button label before removing in-form footer buttons
-        const innerSubmitBtn = form.querySelector('button[type="submit"], button.btn-primary-sattva');
+        const innerSubmitBtn = form.querySelector('button[type="submit"]:not([data-draft-btn]), button.btn-primary-sattva:not([data-draft-btn])');
         const submitLabel = innerSubmitBtn ? innerSubmitBtn.textContent.trim() : (isEdit ? 'Save Changes' : 'Save');
         if (submitBtn) {
             submitBtn.textContent = submitLabel || 'Save';
         }
+
+        const innerDraftBtn = form.querySelector('button[data-draft-btn="1"]');
 
         // Remove the inner form's bottom Cancel/Save bar so only the modal footer shows
         const bottomBars = form.querySelectorAll('.d-flex.justify-content-end, .d-flex.justify-content-between.pt-3');
@@ -924,10 +1142,37 @@ window.openUrlInFormModal = async function (url) {
         // Apply anti-autofill rules for User forms
         window.clearAntiAutofillFields(bodyEl);
 
+        if (innerDraftBtn && modalFooter && submitBtn) {
+            const draftBtnClone = document.createElement('button');
+            draftBtnClone.type = 'button';
+            draftBtnClone.className = 'btn btn-outline-success sattva-dynamic-extra-btn';
+            draftBtnClone.style.height = '42px';
+            draftBtnClone.style.borderRadius = '12px';
+            draftBtnClone.style.fontWeight = '600';
+            draftBtnClone.innerHTML = innerDraftBtn.innerHTML;
+            draftBtnClone.onclick = function () {
+                const activeForm = bodyEl.querySelector('form');
+                if (!activeForm) return;
+                const actionInp = activeForm.querySelector('input[name="save_action"]');
+                if (actionInp) actionInp.value = 'draft';
+                activeForm.dataset.skipConfirm = '1';
+                if (typeof activeForm.reportValidity === 'function' && !activeForm.reportValidity()) {
+                    return;
+                }
+                window.submitModalFormAjax(activeForm);
+            };
+            modalFooter.insertBefore(draftBtnClone, submitBtn);
+        }
+
         if (submitBtn) {
             submitBtn.onclick = function () {
                 const activeForm = bodyEl.querySelector('form');
                 if (!activeForm) return;
+                const actionInp = activeForm.querySelector('input[name="save_action"]');
+                if (actionInp && innerDraftBtn) actionInp.value = 'finalize';
+                if (innerDraftBtn && activeForm.dataset.isEdit === '1') {
+                    activeForm.dataset.confirmTitle = 'Do you want to finalize this material?';
+                }
                 if (typeof activeForm.reportValidity === 'function' && !activeForm.reportValidity()) {
                     return;
                 }
@@ -1098,7 +1343,32 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         menu.className = 'sattva-custom-select-menu';
         menu.setAttribute('role', 'listbox');
 
+        const visibleOptions = Array.from(selectEl.options).filter(opt => !opt.hidden);
+        const showSearch = selectEl.dataset.searchable === '1' || visibleOptions.length > 10;
+
+        if (showSearch) {
+            const searchWrap = document.createElement('div');
+            searchWrap.className = 'sattva-custom-select-search-wrap';
+            const searchInput = document.createElement('input');
+            searchInput.type = 'text';
+            searchInput.className = 'sattva-custom-select-search';
+            searchInput.placeholder = 'Search...';
+            searchInput.addEventListener('mousedown', function (e) {
+                e.stopPropagation();
+            });
+            searchInput.addEventListener('input', function () {
+                const q = this.value.trim().toLowerCase();
+                menu.querySelectorAll('.sattva-custom-select-option').forEach(function (optEl) {
+                    const txt = (optEl.textContent || '').toLowerCase();
+                    optEl.style.display = (!q || txt.includes(q)) ? '' : 'none';
+                });
+            });
+            searchWrap.appendChild(searchInput);
+            menu.appendChild(searchWrap);
+        }
+
         Array.from(selectEl.options).forEach(function (opt, idx) {
+            if (opt.hidden) return;
             const item = document.createElement('div');
             item.className = 'sattva-custom-select-option';
             item.setAttribute('role', 'option');
@@ -1135,6 +1405,11 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         activeMenu = menu;
         document.body.appendChild(menu);
         positionSattvaSelectMenu();
+
+        if (showSearch) {
+            const sInput = menu.querySelector('.sattva-custom-select-search');
+            if (sInput) setTimeout(() => sInput.focus(), 0);
+        }
 
         const selectedItem = menu.querySelector('.sattva-custom-select-option.is-selected');
         if (selectedItem) {

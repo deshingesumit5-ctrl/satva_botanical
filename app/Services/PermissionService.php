@@ -207,6 +207,45 @@ class PermissionService
             $parts = explode('.', $routeName);
             $resource = str_replace('-', '_', $parts[1] ?? '');
             $routeAction = $parts[2] ?? 'index';
+            if ($resource === 'warehouses' && $routeAction === 'types') {
+                return 'masters.warehouses.edit';
+            }
+            if ($resource === 'location_structures') {
+                if ($routeAction === 'warehouse-info') {
+                    return 'masters.location_structures.view';
+                }
+                if (in_array($routeAction, ['confirm', 'activate', 'deactivate', 'new-version'], true)) {
+                    return 'masters.location_structures.edit';
+                }
+            }
+            if ($resource === 'bulk_locations') {
+                if (in_array($routeAction, ['warehouse-config', 'progress'], true)) {
+                    return 'masters.bulk_locations.view';
+                }
+                if (in_array($routeAction, ['start', 'retry'], true)) {
+                    return 'masters.bulk_locations.edit';
+                }
+            }
+            if ($resource === 'locations') {
+                if (in_array($routeAction, ['tree-nodes', 'parent-candidates'], true)) {
+                    return 'masters.locations.view';
+                }
+                if ($routeAction === 'export-csv') {
+                    return 'masters.locations.export';
+                }
+                if ($routeAction === 'bulk-action') {
+                    return 'masters.locations.edit';
+                }
+            }
+            if ($resource === 'materials' && $routeAction === 'warehouse-locations') {
+                return 'masters.materials.view';
+            }
+            if ($resource === 'materials' && $routeAction === 'initial-stock-report') {
+                return 'masters.materials.view';
+            }
+            if ($resource === 'materials' && $routeAction === 'finalize') {
+                return ['masters.materials.edit', 'masters.materials.add'];
+            }
             $permAction = self::mapResourceAction($routeAction, $method);
             return "masters.{$resource}.{$permAction}";
         }
@@ -303,6 +342,7 @@ class PermissionService
         if (str_starts_with($routeName, 'inventory.')) {
             if ($routeName === 'inventory.dashboard') {
                 return [
+                    'inventory.location_mapping.view',
                     'inventory.stock.view',
                     'inventory.transfers.view',
                     'inventory.adjustments.view',
@@ -310,6 +350,15 @@ class PermissionService
                     'inventory.recovery.view',
                     'inventory.waste.view',
                 ];
+            }
+            if (str_starts_with($routeName, 'inventory.location-mapping.')) {
+                $act = substr($routeName, strlen('inventory.location-mapping.'));
+                return match ($act) {
+                    'index', 'fifo-suggestions' => 'inventory.location_mapping.view',
+                    'reserve' => 'inventory.location_mapping.add',
+                    'release-reservation', 'reverse-transaction' => 'inventory.location_mapping.edit',
+                    default => 'inventory.location_mapping.view',
+                };
             }
             if (str_starts_with($routeName, 'inventory.stock.')) {
                 $act = substr($routeName, strlen('inventory.stock.'));

@@ -13,6 +13,8 @@ class DatabaseSeeder extends Seeder
             DepartmentSeeder::class,
             WarehouseSeeder::class,
             UomSeeder::class,
+            MaterialCategorySeeder::class,
+            StateMasterSeeder::class,
             ProductCategorySeeder::class,
             RoleSeeder::class,
             PermissionSeeder::class,

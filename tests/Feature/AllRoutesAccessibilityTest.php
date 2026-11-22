@@ -87,6 +87,17 @@ class AllRoutesAccessibilityTest extends TestCase
             'purchase_invoice' => fn() => PurchaseInvoice::first()?->id ?? 1,
             'receipt' => fn() => CustomerReceipt::first()?->id ?? 1,
             'expense' => fn() => MonthlyExpense::first()?->id ?? 1,
+            'company' => fn() => \App\Models\CompanySetting::first()?->id ?? 1,
+            'location_type' => fn() => \App\Models\LocationType::first()?->id ?? 1,
+            'locationType' => fn() => \App\Models\LocationType::first()?->id ?? 1,
+            'location_structure' => fn() => \App\Models\WarehouseLocationStructure::first()?->id ?? 1,
+            'locationStructure' => fn() => \App\Models\WarehouseLocationStructure::first()?->id ?? 1,
+            'bulk_location' => fn() => \App\Models\LocationGenerationLog::first()?->id ?? 1,
+            'bulkLocation' => fn() => \App\Models\LocationGenerationLog::first()?->id ?? 1,
+            'location' => fn() => \App\Models\StorageLocation::first()?->id ?? 1,
+            'state' => fn() => \App\Models\StateMaster::first()?->id ?? 1,
+            'material_category' => fn() => \App\Models\MaterialCategory::first()?->id ?? 1,
+            'materialCategory' => fn() => \App\Models\MaterialCategory::first()?->id ?? 1,
         ];
 
         $routes = Route::getRoutes()->get('GET');

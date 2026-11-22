@@ -122,73 +122,13 @@ class StockController extends Controller
 
     public function openingEntryForm()
     {
-        $materials = Material::where('status', 'Active')->orderBy('name')->get();
-        $products = Product::where('status', 'Active')->orderBy('name')->get();
-        $warehouses = Warehouse::where('status', 'Active')->get();
-        $locations = StorageLocation::where('status', 'Active')->get();
-        $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
-
-        return view('inventory.stock.opening-entry', compact('materials', 'products', 'warehouses', 'locations', 'uoms'));
+        return redirect()->route('masters.materials.index')
+            ->with('info', 'Opening / Initial Stock is configured and posted exclusively through the Material Master Draft-to-Finalization workflow.');
     }
 
     public function openingEntry(Request $request)
     {
-        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
-            'item_type' => 'required|in:material,product',
-            'material_id' => 'required_if:item_type,material|nullable|exists:materials,id',
-            'product_id' => 'required_if:item_type,product|nullable|exists:products,id',
-            'warehouse_id' => 'required|exists:warehouses,id',
-            'storage_location_id' => 'nullable|exists:storage_locations,id',
-            'uom_id' => 'nullable|exists:uoms,id',
-            'quantity' => 'required|numeric|min:0.001',
-            'unit_cost' => 'required|numeric|min:0',
-            'mfg_date' => 'nullable|date',
-            'expiry_date' => 'nullable|date|after_or_equal:mfg_date',
-            'custom_lot_number' => 'nullable|string|max:50',
-            'remarks' => 'nullable|string',
-        ]);
-        $validator->after(function ($v) use ($request) {
-            $uomId = $request->input('uom_id');
-            if (!$uomId && $request->input('item_type') === 'material' && $request->filled('material_id')) {
-                $uomId = \App\Models\Material::where('id', $request->input('material_id'))->value('base_uom_id');
-            } elseif (!$uomId && $request->input('item_type') === 'product' && $request->filled('product_id')) {
-                $uomId = \App\Models\Product::where('id', $request->input('product_id'))->value('base_uom_id');
-            }
-            \App\Rules\UomDecimalPrecision::check(
-                $request->input('quantity'),
-                $uomId,
-                fn($msg) => $v->errors()->add('quantity', $msg)
-            );
-        });
-        $validated = $validator->validate();
-
-        if ($validated['item_type'] === 'material' && !empty($validated['material_id'])) {
-            $mat = \App\Models\Material::with('category')->find($validated['material_id']);
-            if ($mat && !app(\App\Services\EligibilityService::class)->isInventoryItem($mat)) {
-                return back()->withInput()->with('error', "Material '{$mat->name}' has Inventory Applicable disabled and cannot hold stock lots.");
-            }
-        }
-
-        $lotNumber = !empty($validated['custom_lot_number']) ? $validated['custom_lot_number'] : $this->docService->generate('LOT');
-
-        $stockLot = $this->stockService->inward([
-            'lot_number' => $lotNumber,
-            'material_id' => $validated['material_id'] ?? null,
-            'product_id' => $validated['product_id'] ?? null,
-            'warehouse_id' => $validated['warehouse_id'],
-            'storage_location_id' => $validated['storage_location_id'] ?? null,
-            'quantity' => $validated['quantity'],
-            'available_qty' => $validated['quantity'],
-            'unit_cost' => $validated['unit_cost'],
-            'qc_status' => 'QC Approved',
-            'mfg_date' => $validated['mfg_date'] ?? null,
-            'expiry_date' => $validated['expiry_date'] ?? null,
-            'txn_type' => 'Opening Stock',
-            'remarks' => $validated['remarks'] ?? 'Initial Opening Stock Entry',
-        ]);
-
-        AuditService::log('inventory', $stockLot->lot_number, 'opening_stock_entry', null, $stockLot->toArray(), 'Recorded opening stock balance');
-
-        return redirect()->route('inventory.stock.lots')->with('success', "Opening stock lot '{$stockLot->lot_number}' recorded successfully.");
+        return redirect()->route('masters.materials.index')
+            ->with('error', 'Separate Opening Stock entry is disabled. Please enter Initial Stock inside Material Master before Finalization.');
     }
 }

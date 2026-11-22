@@ -19,7 +19,11 @@
             <form action="{{ route('settings.company.update') }}" method="POST" enctype="multipart/form-data">
                 @csrf @method('PUT')
                 <div class="row g-3 mb-3">
-                    <div class="col-md-8">
+                    <div class="col-md-3">
+                        <label class="form-label">Company Code</label>
+                        <input type="text" name="company_code" class="form-control text-uppercase" value="{{ old('company_code', $company->company_code ?? 'COMP-001') }}">
+                    </div>
+                    <div class="col-md-5">
                         <label class="form-label required">Company Legal Name</label>
                         <input type="text" name="company_name" class="form-control @error('company_name') is-invalid @enderror"
                             value="{{ old('company_name', $company->company_name ?? 'Sattva Botanical Pvt Ltd') }}" required>
@@ -32,24 +36,36 @@
                 </div>
 
                 <div class="row g-3 mb-3">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        <label class="form-label">Short Name</label>
+                        <input type="text" name="short_name" class="form-control" value="{{ old('short_name', $company->short_name ?? '') }}">
+                    </div>
+                    <div class="col-md-3">
                         <label class="form-label">PAN</label>
                         <input type="text" name="pan" class="form-control text-uppercase @error('pan') is-invalid @enderror"
                             value="{{ old('pan', $company->pan ?? '') }}" placeholder="ABCDE1234F" maxlength="10" minlength="10" pattern="[A-Za-z0-9]{10}" title="PAN must be exactly 10 alphanumeric characters">
                         @error('pan')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        <label class="form-label">CIN No</label>
+                        <input type="text" name="cin_no" class="form-control text-uppercase" value="{{ old('cin_no', $company->cin_no ?? '') }}">
+                    </div>
+                    <div class="col-md-3">
                         <label class="form-label">Ayush / Drug License No</label>
                         <input type="text" name="drug_license_no" class="form-control" value="{{ old('drug_license_no', $company->drug_license_no ?? '') }}">
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Contact Person</label>
+                        <input type="text" name="contact_person" class="form-control" value="{{ old('contact_person', $company->contact_person ?? '') }}">
                     </div>
                     <div class="col-md-4">
                         <label class="form-label">Contact Email</label>
                         <input type="email" name="email" class="form-control @error('email') is-invalid @enderror" value="{{ old('email', $company->email ?? '') }}">
                         @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                </div>
-
-                <div class="row g-3 mb-3">
                     <div class="col-md-4">
                         <label class="form-label">Phone / Mobile</label>
                         <input type="text" name="phone" class="form-control @error('phone') is-invalid @enderror @error('contact_number') is-invalid @enderror"
@@ -57,9 +73,16 @@
                         @error('phone')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         @error('contact_number')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                    <div class="col-md-8">
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
                         <label class="form-label">Registered Office Address</label>
                         <textarea name="address" class="form-control" rows="2">{{ old('address', $company->address ?? '') }}</textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Communication Address</label>
+                        <textarea name="communication_address" class="form-control" rows="2">{{ old('communication_address', $company->communication_address ?? '') }}</textarea>
                     </div>
                 </div>
 

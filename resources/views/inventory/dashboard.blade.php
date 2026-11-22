@@ -8,7 +8,7 @@
             <p class="page-subtitle">Real-time stock valuation, raw material inventory, solvent tank occupancy, and batch lot tracking.</p>
         </div>
         <div class="d-flex gap-2">
-            <a href="{{ route('inventory.stock.opening-entry') }}" class="btn btn-outline-secondary"><i class="bi bi-box-seam me-1"></i> Opening Stock Entry</a>
+            <a href="{{ route('inventory.location-mapping.index') }}" class="btn btn-outline-secondary"><i class="bi bi-geo-alt me-1"></i> Inventory Location Mapping</a>
             <a href="{{ route('inventory.transfers.create') }}" class="btn btn-primary-sattva"><i class="bi bi-arrow-left-right me-1"></i> Stock Transfer</a>
         </div>
     </div>

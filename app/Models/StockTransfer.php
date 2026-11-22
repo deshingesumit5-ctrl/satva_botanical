@@ -23,6 +23,16 @@ class StockTransfer extends Model
         return $this->belongsTo(Warehouse::class, 'to_warehouse_id');
     }
 
+    public function fromLocation()
+    {
+        return $this->belongsTo(StorageLocation::class, 'from_storage_location_id');
+    }
+
+    public function toLocation()
+    {
+        return $this->belongsTo(StorageLocation::class, 'to_storage_location_id');
+    }
+
     public function material()
     {
         return $this->belongsTo(Material::class);

@@ -10,7 +10,7 @@
         <div class="d-flex gap-2">
             <a href="{{ route('inventory.stock.lots') }}" class="btn btn-outline-secondary"><i class="bi bi-boxes me-1"></i> View Lot Inventory</a>
             <a href="{{ route('inventory.stock.ledger') }}" class="btn btn-outline-info"><i class="bi bi-journal-text me-1"></i> Stock Ledger</a>
-            <a href="{{ route('inventory.stock.opening-entry') }}" class="btn btn-primary-sattva"><i class="bi bi-plus-lg me-1"></i> Opening Stock</a>
+            <a href="{{ route('inventory.location-mapping.index') }}" class="btn btn-primary-sattva"><i class="bi bi-geo-alt me-1"></i> Location Mapping</a>
         </div>
     </div>
 

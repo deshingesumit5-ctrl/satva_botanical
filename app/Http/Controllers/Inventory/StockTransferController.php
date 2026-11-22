@@ -7,11 +7,13 @@ use App\Models\StockLot;
 use App\Models\StockTransfer;
 use App\Models\StorageLocation;
 use App\Models\Warehouse;
-use App\Services\AuditService;
+use App\Rules\UomDecimalPrecision;
 use App\Services\DocumentNumberService;
 use App\Services\StockService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class StockTransferController extends Controller
 {
@@ -26,7 +28,7 @@ class StockTransferController extends Controller
 
     public function index(Request $request)
     {
-        $query = StockTransfer::with(['fromWarehouse', 'toWarehouse', 'material', 'product', 'stockLot', 'transferredByUser']);
+        $query = StockTransfer::with(['fromWarehouse', 'toWarehouse', 'fromLocation', 'toLocation', 'material', 'product', 'stockLot', 'transferredByUser']);
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -42,11 +44,21 @@ class StockTransferController extends Controller
 
     public function create()
     {
-        $warehouses = Warehouse::where('status', 'Active')->get();
-        $locations = StorageLocation::where('status', 'Active')->get();
-        $lots = StockLot::with(['material.baseUom', 'product.baseUom', 'warehouse'])
-            ->where('status', 'Active')
-            ->where('available_qty', '>', 0)
+        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $locations = StorageLocation::where('status', 'Active')
+            ->where('is_inventory_storage', true)
+            ->orderBy('location_code')
+            ->get(['id', 'warehouse_id', 'location_code', 'name']);
+
+        $lots = StockLot::with(['material.baseUom', 'product.baseUom', 'warehouse', 'storageLocation'])
+            ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+            ->where(function ($q) {
+                $q->whereNull('stock_lots.material_id')
+                  ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+            })
+            ->where('stock_lots.status', 'Active')
+            ->where('stock_lots.available_qty', '>', 0)
+            ->select('stock_lots.*')
             ->get();
 
         return view('inventory.transfers.create', compact('warehouses', 'locations', 'lots'));
@@ -54,66 +66,101 @@ class StockTransferController extends Controller
 
     public function store(Request $request)
     {
-        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
-            'stock_lot_id' => 'required|exists:stock_lots,id',
-            'to_warehouse_id' => 'required|exists:warehouses,id|different:from_warehouse_id',
-            'to_storage_location_id' => 'nullable|exists:storage_locations,id',
-            'quantity' => 'required|numeric|min:0.001',
-            'reason' => 'required|string|max:255',
-        ]);
-        $validator->after(function ($v) use ($request) {
-            if ($request->filled('stock_lot_id')) {
-                $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
-                $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
-                \App\Rules\UomDecimalPrecision::check(
-                    $request->input('quantity'),
-                    $uomId,
-                    fn($msg) => $v->errors()->add('quantity', $msg)
-                );
-            }
-        });
-        $validated = $validator->validate();
-
-        $sourceLot = StockLot::findOrFail($validated['stock_lot_id']);
-
-        if ($sourceLot->warehouse_id == $validated['to_warehouse_id']) {
-            return back()->withInput()->with('error', 'Destination warehouse must be different from source warehouse.');
+        // Support both flat single-lot transfer and multi-row items[] UI form
+        if ($request->has('items') && is_array($request->input('items'))) {
+            $validated = $request->validate([
+                'to_warehouse_id'          => 'required|exists:warehouses,id',
+                'remarks'                  => 'nullable|string|max:255',
+                'reason'                   => 'nullable|string|max:255',
+                'items'                    => 'required|array|min:1',
+                'items.*.stock_lot_id'     => 'required|exists:stock_lots,id',
+                'items.*.quantity'         => 'required|numeric|min:0.0001',
+                'items.*.to_location_id'   => 'nullable|exists:storage_locations,id',
+            ]);
+            $reason = trim((string) ($validated['reason'] ?? $validated['remarks'] ?? 'Stock Transfer'));
+            $items = collect($validated['items'])->map(fn ($r) => [
+                'stock_lot_id'           => (int) $r['stock_lot_id'],
+                'to_warehouse_id'        => (int) $validated['to_warehouse_id'],
+                'to_storage_location_id' => !empty($r['to_location_id']) ? (int) $r['to_location_id'] : null,
+                'quantity'               => (float) $r['quantity'],
+            ])->all();
+        } else {
+            $validator = Validator::make($request->all(), [
+                'stock_lot_id'           => 'required|exists:stock_lots,id',
+                'to_warehouse_id'        => 'required|exists:warehouses,id',
+                'to_storage_location_id' => 'nullable|exists:storage_locations,id',
+                'quantity'               => 'required|numeric|min:0.0001',
+                'reason'                 => 'nullable|string|max:255',
+                'remarks'                => 'nullable|string|max:255',
+            ]);
+            $validator->after(function ($v) use ($request) {
+                if ($request->filled('stock_lot_id')) {
+                    $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
+                    $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
+                    UomDecimalPrecision::check(
+                        $request->input('quantity'),
+                        $uomId,
+                        fn ($msg) => $v->errors()->add('quantity', $msg)
+                    );
+                }
+            });
+            $validated = $validator->validate();
+            $reason = trim((string) ($validated['reason'] ?? $validated['remarks'] ?? 'Stock Transfer'));
+            $items = [[
+                'stock_lot_id'           => (int) $validated['stock_lot_id'],
+                'to_warehouse_id'        => (int) $validated['to_warehouse_id'],
+                'to_storage_location_id' => !empty($validated['to_storage_location_id']) ? (int) $validated['to_storage_location_id'] : null,
+                'quantity'               => (float) $validated['quantity'],
+            ]];
         }
-
-        if ((float)$sourceLot->available_qty < (float)$validated['quantity']) {
-            return back()->withInput()->with('error', "Cannot transfer {$validated['quantity']}. Only {$sourceLot->available_qty} available in lot {$sourceLot->lot_number}.");
-        }
-
-        $transferNumber = $this->docService->generate('TRANSFER');
 
         try {
-            $result = $this->stockService->transfer(
-                $sourceLot->id,
-                $validated['to_warehouse_id'],
-                $validated['to_storage_location_id'] ?? null,
-                $validated['quantity'],
-                $validated['reason'],
-                Auth::id()
-            );
+            $lastNo = null;
+            DB::transaction(function () use ($items, $reason, &$lastNo) {
+                foreach ($items as $item) {
+                    $sourceLot = StockLot::findOrFail($item['stock_lot_id']);
+                    if ((float) $sourceLot->available_qty < $item['quantity']) {
+                        throw new \RuntimeException("Cannot transfer {$item['quantity']}. Only {$sourceLot->available_qty} available in lot {$sourceLot->lot_number}.");
+                    }
 
-            StockTransfer::create([
-                'transfer_number' => $transferNumber,
-                'from_warehouse_id' => $sourceLot->warehouse_id,
-                'from_storage_location_id' => $sourceLot->storage_location_id,
-                'to_warehouse_id' => $validated['to_warehouse_id'],
-                'to_storage_location_id' => $validated['to_storage_location_id'] ?? null,
-                'material_id' => $sourceLot->material_id,
-                'product_id' => $sourceLot->product_id,
-                'stock_lot_id' => $sourceLot->id,
-                'quantity' => $validated['quantity'],
-                'transfer_date' => now(),
-                'status' => 'Completed',
-                'reason' => $validated['reason'],
-                'transferred_by' => Auth::id(),
-            ]);
+                    $transferNumber = $this->docService->generate('TRANSFER');
+                    $lastNo = $transferNumber;
 
-            return redirect()->route('inventory.transfers.index')->with('success', "Stock transfer {$transferNumber} completed successfully.");
-        } catch (\Exception $e) {
+                    $this->stockService->transfer(
+                        $sourceLot->id,
+                        $item['to_warehouse_id'],
+                        $item['to_storage_location_id'],
+                        $item['quantity'],
+                        $reason,
+                        Auth::id() ?? 1
+                    );
+
+                    $uomId = $sourceLot->material?->base_uom_id
+                        ?? $sourceLot->product?->base_uom_id
+                        ?? \App\Models\Uom::value('id')
+                        ?? 1;
+
+                    StockTransfer::create([
+                        'transfer_number'          => $transferNumber,
+                        'from_warehouse_id'        => $sourceLot->warehouse_id,
+                        'from_storage_location_id' => $sourceLot->storage_location_id,
+                        'to_warehouse_id'          => $item['to_warehouse_id'],
+                        'to_storage_location_id'   => $item['to_storage_location_id'],
+                        'material_id'              => $sourceLot->material_id,
+                        'product_id'               => $sourceLot->product_id,
+                        'stock_lot_id'             => $sourceLot->id,
+                        'quantity'                 => $item['quantity'],
+                        'uom_id'                   => $uomId,
+                        'transfer_date'            => now(),
+                        'status'                   => 'Completed',
+                        'reason'                   => $reason,
+                        'transferred_by'           => Auth::id() ?? 1,
+                    ]);
+                }
+            });
+
+            return redirect()->route('inventory.transfers.index')->with('success', "Stock transfer {$lastNo} completed successfully.");
+        } catch (\Throwable $e) {
             return back()->withInput()->with('error', 'Transfer failed: ' . $e->getMessage());
         }
     }

@@ -79,9 +79,9 @@
                             @foreach($order->items as $idx => $item)
                             <tr>
                                 <td>
-                                    <select name="items[{{ $idx }}][material_id]" class="form-select form-select-sm" required>
+                                    <select name="items[{{ $idx }}][material_id]" class="form-select form-select-sm po-material-select" required>
                                         @foreach($materials as $m)
-                                            <option value="{{ $m->id }}" {{ $item->material_id == $m->id ? 'selected' : '' }}>{{ $m->name }}</option>
+                                            <option value="{{ $m->id }}" data-uom-id="{{ $m->base_uom_id }}" data-gst-rate="{{ $m->gst_applicable ? ($m->gst_rate ?? 0) : 0 }}" {{ $item->material_id == $m->id ? 'selected' : '' }}>{{ $m->name }}</option>
                                         @endforeach
                                     </select>
                                 </td>
@@ -94,7 +94,7 @@
                                     </select>
                                 </td>
                                 <td><input type="number" step="0.01" name="items[{{ $idx }}][unit_price]" class="form-control form-control-sm" value="{{ $item->unit_price }}" required></td>
-                                <td><input type="number" step="0.01" name="items[{{ $idx }}][tax_percent]" class="form-control form-control-sm" value="{{ $item->tax_percent }}"></td>
+                                <td><input type="number" step="0.01" name="items[{{ $idx }}][tax_percent]" class="form-control form-control-sm po-tax-input" value="{{ $item->tax_percent }}"></td>
                                 <td class="text-end"><button type="button" class="btn btn-sm btn-icon btn-outline-danger" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
                             </tr>
                             @endforeach
@@ -113,14 +113,38 @@
 
 <script>
 let poIdx = {{ $order->items->count() + 1 }};
+function applyPoMaterialDefaultsEdit(selectEl) {
+    const opt = selectEl.options[selectEl.selectedIndex];
+    if (!opt || !opt.value) return;
+    const row = selectEl.closest('tr');
+    if (!row) return;
+    const uomSelect = row.querySelector('.uom-select');
+    const taxInput = row.querySelector('.po-tax-input');
+    const uomId = opt.getAttribute('data-uom-id');
+    const gstRate = opt.getAttribute('data-gst-rate');
+    if (uomSelect && uomId) {
+        uomSelect.value = uomId;
+        uomSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (taxInput && gstRate !== null && gstRate !== '') {
+        taxInput.value = parseFloat(gstRate).toFixed(2);
+    }
+}
+
+document.addEventListener('change', function(e) {
+    if (e.target && e.target.classList.contains('po-material-select')) {
+        applyPoMaterialDefaultsEdit(e.target);
+    }
+});
+
 function addPoRow() {
     const tbody = document.getElementById('poItemsBody');
     const tr = document.createElement('tr');
     tr.innerHTML = `
         <td>
-            <select name="items[${poIdx}][material_id]" class="form-select form-select-sm" required>
+            <select name="items[${poIdx}][material_id]" class="form-select form-select-sm po-material-select" required>
                 @foreach($materials as $m)
-                    <option value="{{ $m->id }}">{{ $m->name }} ({{ $m->material_code }})</option>
+                    <option value="{{ $m->id }}" data-uom-id="{{ $m->base_uom_id }}" data-gst-rate="{{ $m->gst_applicable ? ($m->gst_rate ?? 0) : 0 }}">{{ $m->name }} ({{ $m->material_code }})</option>
                 @endforeach
             </select>
         </td>
@@ -133,10 +157,12 @@ function addPoRow() {
             </select>
         </td>
         <td><input type="number" step="0.01" name="items[${poIdx}][unit_price]" class="form-control form-control-sm" required placeholder="Price"></td>
-        <td><input type="number" step="0.01" name="items[${poIdx}][tax_percent]" class="form-control form-control-sm" value="18.00"></td>
+        <td><input type="number" step="0.01" name="items[${poIdx}][tax_percent]" class="form-control form-control-sm po-tax-input" value="0.00"></td>
         <td class="text-end"><button type="button" class="btn btn-sm btn-icon btn-outline-danger" onclick="this.closest('tr').remove()"><i class="bi bi-trash"></i></button></td>
     `;
     tbody.appendChild(tr);
+    const matSel = tr.querySelector('.po-material-select');
+    if (matSel) applyPoMaterialDefaultsEdit(matSel);
     poIdx++;
 }
 </script>

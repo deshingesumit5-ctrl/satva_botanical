@@ -54,7 +54,7 @@
                         <td>{{ $t->created_at->format('d-m-Y H:i') }}</td>
                         <td>{{ $t->fromWarehouse->name ?? '-' }}</td>
                         <td>{{ $t->toWarehouse->name ?? '-' }}</td>
-                        <td><span class="badge bg-light text-dark border">{{ $t->items->count() }} items</span></td>
+                        <td><span class="badge bg-light text-dark border">{{ $t->stockLot?->lot_number ?? '1 item' }} ({{ (float) $t->quantity }})</span></td>
                         <td><span class="badge-status badge-status-{{ strtolower($t->status) }}">{{ $t->status }}</span></td>
                         <td class="text-end">
                             <a href="{{ route('inventory.transfers.show', $t) }}" class="btn btn-sm btn-icon btn-outline-secondary"><i class="bi bi-eye"></i></a>
