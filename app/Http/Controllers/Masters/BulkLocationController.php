@@ -65,12 +65,27 @@ class BulkLocationController extends Controller
 
         if ($request->input('action_mode', 'preview') === 'start') {
             $log = $this->bulkService->startGeneration($log);
-            return redirect()->route('masters.bulk-locations.show', $log)
-                ->with('success', "Generation '{$log->generation_code}' initiated ({$log->status}).");
+            $msg = "Generation '{$log->generation_code}' initiated ({$log->status}).";
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success'  => true,
+                    'message'  => $msg,
+                    'redirect' => route('masters.bulk-locations.show', $log),
+                ]);
+            }
+            return redirect()->route('masters.bulk-locations.show', $log)->with('success', $msg);
         }
 
-        return redirect()->route('masters.bulk-locations.show', $log)
-            ->with('success', "Generation preview '{$log->generation_code}' ready (" . number_format($log->expected_count) . " expected locations).");
+        $msg = "Generation preview '{$log->generation_code}' ready (" . number_format($log->expected_count) . " expected locations).";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.bulk-locations.show', $log),
+            ]);
+        }
+
+        return redirect()->route('masters.bulk-locations.show', $log)->with('success', $msg);
     }
 
     public function show(LocationGenerationLog $bulkLocation)

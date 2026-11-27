@@ -220,4 +220,91 @@ class ModalFormsConversionTest extends TestCase
             'qc_available' => 1,
         ]);
     }
+
+    public function test_location_structure_and_bulk_location_modal_submit_actions_work(): void
+    {
+        $wh = Warehouse::create([
+            'code' => 'WH-MOD-' . substr(uniqid(), -4),
+            'name' => 'Modal Location Test WH',
+            'type' => 'Raw Material',
+            'detailed_location_tracking' => true,
+            'status' => 'Active',
+        ]);
+        $rack = \App\Models\LocationType::where('code', 'RACK')->firstOrFail();
+
+        // Create view exposes primary submit marker for Confirm & Activate (not Add Level)
+        $createRes = $this->actingAs($this->superAdmin)->get(route('masters.location-structures.create'));
+        $createRes->assertStatus(200);
+        $createRes->assertSee('data-primary-submit="1"', false);
+        $createRes->assertSee('Confirm & Activate', false);
+
+        // AJAX Draft store
+        $draftStore = $this->actingAs($this->superAdmin)->postJson(route('masters.location-structures.store'), [
+            'warehouse_id' => $wh->id,
+            'configuration_name' => 'Modal Draft Structure',
+            'save_action' => 'draft',
+            'levels' => [[
+                'location_type_id' => $rack->id,
+                'parent_location_type_id' => '',
+                'hierarchy_sequence' => 1,
+                'number_of_children' => 2,
+                'location_code_prefix' => 'R',
+                'numbering_format' => 'NUMERIC_PADDED',
+                'starting_number' => 1,
+                'number_of_digits' => 2,
+                'separator' => '-',
+                'allow_inventory_storage' => 1,
+            ]],
+        ]);
+        $draftStore->assertStatus(200)->assertJson(['success' => true]);
+
+        $structure = \App\Models\WarehouseLocationStructure::where('warehouse_id', $wh->id)->firstOrFail();
+        $this->assertEquals('Draft', $structure->status);
+
+        // Edit view exposes primary submit marker for Confirm & Activate
+        $editRes = $this->actingAs($this->superAdmin)->get(route('masters.location-structures.edit', $structure));
+        $editRes->assertStatus(200);
+        $editRes->assertSee('data-primary-submit="1"', false);
+        $editRes->assertSee('Confirm & Activate', false);
+
+        // AJAX Activate update
+        $activateRes = $this->actingAs($this->superAdmin)->putJson(route('masters.location-structures.update', $structure), [
+            'warehouse_id' => $wh->id,
+            'configuration_name' => 'Modal Active Structure',
+            'save_action' => 'activate',
+            'levels' => [[
+                'location_type_id' => $rack->id,
+                'parent_location_type_id' => '',
+                'hierarchy_sequence' => 1,
+                'number_of_children' => 2,
+                'location_code_prefix' => 'R',
+                'numbering_format' => 'NUMERIC_PADDED',
+                'starting_number' => 1,
+                'number_of_digits' => 2,
+                'separator' => '-',
+                'allow_inventory_storage' => 1,
+            ]],
+        ]);
+        $activateRes->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertEquals('Active', $structure->fresh()->status);
+
+        // Bulk location create view & AJAX action_mode=start
+        $bulkCreateRes = $this->actingAs($this->superAdmin)->get(route('masters.bulk-locations.create'));
+        $bulkCreateRes->assertStatus(200);
+        $bulkCreateRes->assertSee('data-primary-submit="1"', false);
+
+        $bulkStartRes = $this->actingAs($this->superAdmin)->postJson(route('masters.bulk-locations.store'), [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'generation_type' => 'Initial',
+            'action_mode' => 'start',
+        ]);
+        $bulkStartRes->assertStatus(200)->assertJson(['success' => true]);
+        $this->assertDatabaseHas('location_generation_logs', [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'status' => 'Completed',
+            'generated_count' => 2,
+        ]);
+    }
 }

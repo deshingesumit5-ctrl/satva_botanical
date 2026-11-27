@@ -94,7 +94,7 @@
                     <div class="d-flex justify-content-end gap-2 mt-4">
                         <a href="{{ route('masters.bulk-locations.index') }}" class="btn btn-light">Cancel</a>
                         <button type="submit" name="action_mode" value="preview" data-draft-btn="1" class="btn btn-outline-success">Generate Preview</button>
-                        <button type="submit" name="action_mode" value="start" class="btn btn-primary-sattva">Preview & Start Generation</button>
+                        <button type="submit" name="action_mode" value="start" data-primary-submit="1" class="btn btn-primary-sattva">Preview & Start Generation</button>
                     </div>
                 </form>
             </div>

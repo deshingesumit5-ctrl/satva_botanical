@@ -19,8 +19,33 @@ class User extends Authenticatable
     ];
 
     protected $casts = [
-        'password' => 'hashed',
+        'password'      => 'hashed',
+        'last_login_at' => 'datetime',
     ];
+
+    public function employee()
+    {
+        return $this->belongsTo(Employee::class, 'employee_id');
+    }
+
+    public function roleMappings()
+    {
+        return $this->hasMany(UserRoleMapping::class, 'user_id')->orderByDesc('is_primary')->orderByDesc('id');
+    }
+
+    public function activeRoleMappings()
+    {
+        $now = now();
+        return $this->hasMany(UserRoleMapping::class, 'user_id')
+            ->where('assignment_status', 'Active')
+            ->where(function ($q) use ($now) {
+                $q->whereNull('effective_from')->orWhere('effective_from', '<=', $now);
+            })
+            ->where(function ($q) use ($now) {
+                $q->whereNull('effective_to')->orWhere('effective_to', '>=', $now);
+            })
+            ->with('role');
+    }
 
     public function department()
     {
@@ -61,11 +86,23 @@ class User extends Authenticatable
             return true;
         }
 
-        if (!$this->role || $this->role->status !== 'Active') {
-            return false;
+        if ($this->role && $this->role->status === 'Active') {
+            $hasMappingRows = $this->roleMappings()->where('role_id', $this->role_id)->exists();
+            $primaryEffective = !$hasMappingRows || $this->activeRoleMappings()->where('role_id', $this->role_id)->exists();
+            if ($primaryEffective && $this->role->hasPermissionTo($code)) {
+                return true;
+            }
         }
 
-        return $this->role->hasPermissionTo($code);
+        if (SystemSetting::getVal('allow_multi_role_assignment', false)) {
+            foreach ($this->activeRoleMappings()->get() as $mapping) {
+                if ($mapping->role && $mapping->role->status === 'Active' && $mapping->role->hasPermissionTo($code)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public function hasAnyPermission(array $codes): bool
@@ -86,6 +123,10 @@ class User extends Authenticatable
     public function isActive(): bool
     {
         if ($this->status !== 'Active') {
+            return false;
+        }
+
+        if (!empty($this->user_status) && $this->user_status !== 'Active') {
             return false;
         }
 

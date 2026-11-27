@@ -35,7 +35,7 @@
         $canScreenApprove = !$currentScreenKey || !$authUser || $authUser->hasPermission("{$currentScreenKey}.approve");
         $canScreenExport  = !$currentScreenKey || !$authUser || $authUser->hasPermission("{$currentScreenKey}.export");
 
-        $masterCompanyPerms = ['masters.companies.view', 'masters.plants.view', 'masters.departments.view', 'masters.warehouses.view', 'masters.location_types.view', 'masters.location_structures.view', 'masters.bulk_locations.view', 'masters.locations.view'];
+        $masterCompanyPerms = ['masters.companies.view', 'masters.plants.view', 'masters.departments.view', 'masters.employees.view', 'masters.warehouses.view', 'masters.location_types.view', 'masters.location_structures.view', 'masters.bulk_locations.view', 'masters.locations.view'];
         $masterItemPerms    = ['masters.uoms.view', 'masters.categories.view', 'masters.material_categories.view', 'masters.products.view', 'masters.materials.view', 'masters.suppliers.view', 'masters.customers.view', 'masters.states.view'];
         $masterProcPerms    = ['masters.stages.view', 'masters.activities.view', 'masters.parameters.view', 'masters.equipments.view', 'masters.qc_tests.view'];
         $allMasterPerms     = array_merge($masterCompanyPerms, $masterItemPerms, $masterProcPerms);
@@ -48,7 +48,7 @@
         $salesPerms      = ['commercial.orders.view', 'commercial.dispatch.view', 'commercial.sales_invoices.view', 'commercial.purchase_invoices.view', 'commercial.payments.view', 'commercial.notes.view'];
         $costingPerms    = ['costing.expenses.view', 'costing.allocation.view', 'costing.batch_cost.view'];
         $reportPerms     = ['reports.production.view', 'reports.material.view', 'reports.qc.view', 'reports.recovery.view', 'reports.cost.view', 'reports.commercial.view'];
-        $accessPerms     = ['admin.users.view', 'admin.roles.view', 'admin.permissions.view', 'admin.audit.view'];
+        $accessPerms     = ['admin.users.view', 'admin.roles.view', 'admin.role_assignments.view', 'admin.permissions.view', 'admin.user_access_report.view', 'admin.role_permission_report.view', 'admin.access_audit_report.view', 'admin.audit.view'];
         $settingsPerms   = ['admin.settings.view'];
     @endphp
 
@@ -141,6 +141,9 @@
                                     @endif
                                     @if($authUser->hasPermission('masters.departments.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.departments.index') }}"><i class="bi bi-diagram-3 me-2"></i>Department Master</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.employees.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.employees.index') }}"><i class="bi bi-person-vcard me-2"></i>Employee Master</a></li>
                                     @endif
                                     @if($authUser->hasPermission('masters.warehouses.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.warehouses.index') }}"><i class="bi bi-house-door me-2"></i>Warehouse Master</a></li>
@@ -445,8 +448,24 @@
                                 @if($authUser->hasPermission('admin.roles.view'))
                                     <li><a class="dropdown-item" href="{{ route('admin.roles.index') }}"><i class="bi bi-people me-2"></i>Role Master</a></li>
                                 @endif
+                                @if($authUser->hasPermission('admin.role_assignments.view'))
+                                    <li><a class="dropdown-item" href="{{ route('admin.role-assignments.index') }}"><i class="bi bi-person-check me-2"></i>User Role Assignment</a></li>
+                                @endif
                                 @if($authUser->hasPermission('admin.permissions.view'))
                                     <li><a class="dropdown-item" href="{{ route('admin.permissions.index') }}"><i class="bi bi-grid-3x3 me-2"></i>Permission Matrix</a></li>
+                                @endif
+                                @if($authUser->hasAnyPermission(['admin.user_access_report.view', 'admin.role_permission_report.view', 'admin.access_audit_report.view']))
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li class="dropdown-header text-uppercase text-muted small fw-bold">Access Reports</li>
+                                @endif
+                                @if($authUser->hasPermission('admin.user_access_report.view'))
+                                    <li><a class="dropdown-item" href="{{ route('admin.reports.user-access') }}"><i class="bi bi-file-earmark-person me-2"></i>User Access Report</a></li>
+                                @endif
+                                @if($authUser->hasPermission('admin.role_permission_report.view'))
+                                    <li><a class="dropdown-item" href="{{ route('admin.reports.role-permissions') }}"><i class="bi bi-shield-check me-2"></i>Role & Permission Report</a></li>
+                                @endif
+                                @if($authUser->hasPermission('admin.access_audit_report.view'))
+                                    <li><a class="dropdown-item" href="{{ route('admin.reports.access-audit') }}"><i class="bi bi-journal-text me-2"></i>Access Audit Report</a></li>
                                 @endif
                                 @if($authUser->hasPermission('admin.audit.view'))
                                     <li><a class="dropdown-item" href="{{ route('admin.audit-trail.index') }}"><i class="bi bi-clock-history me-2"></i>Audit Trail (Immutable)</a></li>
@@ -611,6 +630,9 @@
                                 @endif
                                 @if($authUser->hasPermission('masters.departments.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.departments.index') }}">Department Master</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.employees.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.employees.index') }}">Employee Master</a>
                                 @endif
                                 @if($authUser->hasPermission('masters.warehouses.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.warehouses.index') }}">Warehouse Master</a>
@@ -931,8 +953,20 @@
                                 @if($authUser->hasPermission('admin.roles.view'))
                                     <a class="sidebar-sublink" href="{{ route('admin.roles.index') }}">Role Master</a>
                                 @endif
+                                @if($authUser->hasPermission('admin.role_assignments.view'))
+                                    <a class="sidebar-sublink" href="{{ route('admin.role-assignments.index') }}">User Role Assignment</a>
+                                @endif
                                 @if($authUser->hasPermission('admin.permissions.view'))
-                                    <a class="sidebar-sublink" href="{{ route('admin.permissions.index') }}">Permission Matrix</a> 
+                                    <a class="sidebar-sublink" href="{{ route('admin.permissions.index') }}">Permission Matrix</a>
+                                @endif
+                                @if($authUser->hasPermission('admin.user_access_report.view'))
+                                    <a class="sidebar-sublink" href="{{ route('admin.reports.user-access') }}">User Access Report</a>
+                                @endif
+                                @if($authUser->hasPermission('admin.role_permission_report.view'))
+                                    <a class="sidebar-sublink" href="{{ route('admin.reports.role-permissions') }}">Role & Permission Report</a>
+                                @endif
+                                @if($authUser->hasPermission('admin.access_audit_report.view'))
+                                    <a class="sidebar-sublink" href="{{ route('admin.reports.access-audit') }}">Access Audit Report</a>
                                 @endif
                                 @if($authUser->hasPermission('admin.audit.view'))
                                     <a class="sidebar-sublink" href="{{ route('admin.audit-trail.index') }}">Audit Trail</a>

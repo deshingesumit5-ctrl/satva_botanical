@@ -30,7 +30,7 @@
                 </div>
 
                 <div class="row g-3 mb-3">
-                    <div class="col-md-6">
+                    <div class="col-md-4">
                         <label class="form-label required">Role Name</label>
                         <input type="text" name="role_name" value="{{ old('role_name') }}"
                             class="form-control @error('role_name') is-invalid @enderror"
@@ -39,7 +39,24 @@
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-3">
+                        <label class="form-label">Role Category</label>
+                        <select name="role_category" class="form-select">
+                            @foreach(['Departmental', 'Administrative', 'Custom'] as $cat)
+                                <option value="{{ $cat }}" {{ old('role_category', 'Departmental') === $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Copy Permissions From (Optional)</label>
+                        <select name="copy_from_role_id" class="form-select">
+                            <option value="">-- Start with empty permissions --</option>
+                            @foreach($existingRoles ?? [] as $er)
+                                <option value="{{ $er->id }}" {{ old('copy_from_role_id') == $er->id ? 'selected' : '' }}>{{ $er->role_name }} ({{ $er->role_code }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-12">
                         <label class="form-label">Description</label>
                         <input type="text" name="description" value="{{ old('description') }}"
                             class="form-control @error('description') is-invalid @enderror"

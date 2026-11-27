@@ -27,8 +27,23 @@ class StoreSupplierRequest extends FormRequest
         if ($this->has('payment_terms_days') && !$this->has('payment_terms')) {
             $this->merge(['payment_terms' => $this->input('payment_terms_days')]);
         }
+        if (!$this->filled('address') && $this->filled('registered_address.address_line_1')) {
+            $this->merge(['address' => $this->input('registered_address.address_line_1')]);
+        }
+        if (!$this->filled('state_id') && $this->filled('registered_address.state_id')) {
+            $this->merge(['state_id' => $this->input('registered_address.state_id')]);
+        }
+        if (!$this->filled('city') && $this->filled('registered_address.city')) {
+            $this->merge(['city' => $this->input('registered_address.city')]);
+        }
+        if (!$this->filled('pincode') && $this->filled('registered_address.pincode')) {
+            $this->merge(['pincode' => $this->input('registered_address.pincode')]);
+        }
+        if (!$this->filled('landmark') && $this->filled('registered_address.landmark')) {
+            $this->merge(['landmark' => $this->input('registered_address.landmark')]);
+        }
         if ($this->has('code')) {
-            $this->merge(['code' => trim((string) $this->input('code')) ?: null]);
+            $this->merge(['code' => strtoupper(trim((string) $this->input('code'))) ?: null]);
         }
         if (!$this->filled('state_id') && $this->filled('state')) {
             $resolved = GstRegistrationManager::resolveStateId(null, $this->input('state'));
@@ -48,24 +63,35 @@ class StoreSupplierRequest extends FormRequest
         if (!$this->has('opening_balance') || $this->input('opening_balance') === '' || $this->input('opening_balance') === null) {
             $this->merge(['opening_balance' => 0]);
         }
-        if (!$this->has('status')) {
-            $this->merge(['status' => 'Active']);
+        if (!$this->has('status') && !$this->has('supplier_status')) {
+            $this->merge(['status' => 'Active', 'supplier_status' => 'Active']);
+        } elseif ($this->has('supplier_status') && !$this->has('status')) {
+            $ss = $this->input('supplier_status');
+            $this->merge(['status' => $ss === 'Active' ? 'Active' : 'Inactive']);
         }
     }
 
     public function rules(): array
     {
         return [
-            'code'            => ['nullable', 'string', 'max:30', Rule::unique('suppliers', 'code')->whereNull('deleted_at')],
-            'name'            => ['required', 'string', 'max:150', Rule::unique('suppliers', 'name')->whereNull('deleted_at')],
-            'contact_person'  => 'required|string|max:100',
-            'mobile'          => 'required|digits:10',
-            'state_id'        => 'required_without:state|nullable|exists:state_master,id',
-            'state'           => 'nullable|string|max:100',
-            'address'         => 'required|string',
-            'landmark'        => 'nullable|string',
-            'products'        => ['required', 'array', 'min:1'],
-            'products.*'      => [
+            'code'             => ['nullable', 'string', 'max:30', Rule::unique('suppliers', 'code')->whereNull('deleted_at')],
+            'name'             => ['required', 'string', 'max:150', Rule::unique('suppliers', 'name')->whereNull('deleted_at')],
+            'display_name'     => 'nullable|string|max:150',
+            'supplier_type'    => 'nullable|string|max:60',
+            'business_type'    => 'nullable|string|max:80',
+            'contact_person'   => 'required|string|max:100',
+            'designation'      => 'nullable|string|max:100',
+            'mobile'           => 'required|digits:10',
+            'alternate_mobile' => 'nullable|digits:10',
+            'email'            => 'nullable|email|max:100',
+            'alternate_email'  => 'nullable|email|max:120',
+            'website'          => 'nullable|url|max:255',
+            'state_id'         => 'required_without:state|nullable|exists:state_master,id',
+            'state'            => 'nullable|string|max:100',
+            'address'          => 'required|string',
+            'landmark'         => 'nullable|string',
+            'products'         => ['required', 'array', 'min:1'],
+            'products.*'       => [
                 'string',
                 function (string $attribute, mixed $value, \Closure $fail) {
                     if (!preg_match('/^(material|product):(\d+)$/', (string) $value, $m)) {
@@ -80,14 +106,21 @@ class StoreSupplierRequest extends FormRequest
                     }
                 },
             ],
-            'gst_registered'  => 'nullable|boolean',
-            'gst_registrations' => 'nullable|array',
-            'gst_registrations.*.gstin' => 'nullable|string|max:15',
-            'gst_registrations.*.state_id' => 'nullable|exists:state_master,id',
-            'gst_registrations.*.registration_address' => 'nullable|string|max:500',
-            'gst_registrations.*.effective_date' => 'nullable|date',
-            'gst_registrations.*.status' => 'nullable|in:Active,Inactive',
-            'gst_registrations.*.is_default' => 'nullable',
+            'gst_registered'                             => 'nullable|boolean',
+            'gst_registrations'                          => 'nullable|array',
+            'gst_registrations.*.gstin'                  => 'nullable|string|max:15',
+            'gst_registrations.*.registration_type'      => 'nullable|string|max:40',
+            'gst_registrations.*.state_id'               => 'nullable|exists:state_master,id',
+            'gst_registrations.*.registration_address'   => 'nullable|string|max:500',
+            'gst_registrations.*.gst_pincode'            => 'nullable|string|max:20',
+            'gst_registrations.*.effective_date'         => 'nullable|date',
+            'gst_registrations.*.effective_from'         => 'nullable|date',
+            'gst_registrations.*.effective_to'           => 'nullable|date',
+            'gst_registrations.*.status'                 => 'nullable|in:Active,Inactive',
+            'gst_registrations.*.gst_status'             => 'nullable|in:Active,Inactive,Expired,Cancelled,Suspended',
+            'gst_registrations.*.verification_status'    => 'nullable|in:Pending,Verified,Not Verified,Failed',
+            'gst_registrations.*.remarks'                => 'nullable|string|max:255',
+            'gst_registrations.*.is_default'             => 'nullable',
             'gstin'           => [
                 'nullable',
                 'string',
@@ -96,6 +129,7 @@ class StoreSupplierRequest extends FormRequest
                 Rule::unique('suppliers', 'gstin')->whereNull('deleted_at'),
             ],
             'status'          => 'required|in:Active,Inactive',
+            'supplier_status' => 'nullable|in:Draft,Pending Approval,Active,Inactive,Blocked',
             'pan'             => ['nullable', 'string', 'size:10', 'regex:/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/'],
             'opening_balance' => ['nullable', 'numeric', 'regex:/^-?\d+(\.\d{1,2})?$/'],
             'remarks'         => 'nullable|string',
@@ -106,11 +140,21 @@ class StoreSupplierRequest extends FormRequest
             'branch_name'     => 'nullable|string|max:120',
             'branch_city'     => 'nullable|string|max:100',
             'account_type'    => 'nullable|in:Savings,Current,Cash Credit,Overdraft,Other',
-            'email'           => 'nullable|email|max:100',
             'payment_terms'   => 'nullable|string|max:100',
             'city'            => 'nullable|string|max:100',
             'pincode'         => 'nullable|string|max:20',
             'bank_details'    => 'nullable|string',
+            // Structured address, bank, and commercial payloads
+            'registered_address'    => 'nullable|array',
+            'communication_address' => 'nullable|array',
+            'additional_addresses'  => 'nullable|array',
+            'bank_accounts'         => 'nullable|array',
+            'commercial_terms'      => 'nullable|array',
+            'commercial_terms.credit_period_days'      => 'nullable|integer|min:0',
+            'commercial_terms.credit_limit'            => 'nullable|numeric|min:0',
+            'commercial_terms.advance_percentage'      => 'nullable|numeric|min:0|max:100',
+            'commercial_terms.standard_lead_time_days' => 'nullable|integer|min:0',
+            'commercial_terms.minimum_order_value'     => 'nullable|numeric|min:0',
         ];
     }
 
@@ -118,7 +162,29 @@ class StoreSupplierRequest extends FormRequest
     {
         $validator->after(function ($v) {
             if ($this->boolean('gst_registered') && $this->has('gst_registrations')) {
-                GstinValidator::validateRegistrationRows($v, (array) $this->input('gst_registrations', []), 'gst_registrations');
+                GstinValidator::validateRegistrationRows($v, (array) $this->input('gst_registrations', []), 'gst_registrations', 'supplier');
+            }
+
+            foreach ((array) $this->input('bank_accounts', []) as $idx => $bank) {
+                if (!is_array($bank)) {
+                    continue;
+                }
+                $acct = trim((string) ($bank['account_number'] ?? ''));
+                $confirm = trim((string) ($bank['confirm_account_number'] ?? ''));
+                $ifsc = strtoupper(trim((string) ($bank['ifsc_code'] ?? '')));
+                $bankName = trim((string) ($bank['bank_name'] ?? ''));
+                if ($acct === '' && $bankName === '' && $ifsc === '') {
+                    continue;
+                }
+                if ($acct !== '' && !preg_match('/^[0-9]{9,18}$/', $acct)) {
+                    $v->errors()->add("bank_accounts.{$idx}.account_number", 'Account Number must be 9 to 18 digits.');
+                }
+                if ($acct !== '' && $confirm !== $acct) {
+                    $v->errors()->add("bank_accounts.{$idx}.confirm_account_number", 'Account Number and Confirm Account Number must match.');
+                }
+                if ($ifsc !== '' && !preg_match('/^[A-Z]{4}0[A-Z0-9]{6}$/', $ifsc)) {
+                    $v->errors()->add("bank_accounts.{$idx}.ifsc_code", 'IFSC Code must follow standard 11-character format (e.g. HDFC0001234).');
+                }
             }
         });
     }

@@ -95,6 +95,14 @@ class LocationStructureController extends Controller
             $msg = "Location Structure '{$structure->configuration_name}' saved as Draft.";
         }
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.location-structures.show', $structure),
+            ]);
+        }
+
         return redirect()->route('masters.location-structures.show', $structure)->with('success', $msg);
     }
 
@@ -165,6 +173,14 @@ class LocationStructureController extends Controller
             $msg = "Structure '{$structure->configuration_name}' activated.";
         } else {
             $msg = "Draft structure '{$structure->configuration_name}' updated.";
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.location-structures.show', $structure),
+            ]);
         }
 
         return redirect()->route('masters.location-structures.show', $structure)->with('success', $msg);

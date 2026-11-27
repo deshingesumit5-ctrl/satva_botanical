@@ -59,6 +59,7 @@ class AllRoutesAccessibilityTest extends TestCase
             'plant' => fn() => Plant::first()?->id ?? 1,
             'warehouse' => fn() => Warehouse::first()?->id ?? 1,
             'department' => fn() => Department::first()?->id ?? 1,
+            'employee' => fn() => \App\Models\Employee::first()?->id ?? 1,
             'supplier' => fn() => Supplier::first()?->id ?? 1,
             'customer' => fn() => Customer::first()?->id ?? 1,
             'product' => fn() => Product::first()?->id ?? 1,

@@ -37,7 +37,7 @@
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-5">
+                        <div class="col-md-4">
                             <label class="form-label required">Role Name</label>
                             <input type="text" name="role_name"
                                 value="{{ old('role_name', $role->role_name ?? $role->name) }}"
@@ -47,7 +47,15 @@
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-3">
+                            <label class="form-label">Role Category</label>
+                            <select name="role_category" class="form-select">
+                                @foreach(['Departmental', 'Administrative', 'Custom'] as $cat)
+                                    <option value="{{ $cat }}" {{ old('role_category', $role->role_category ?? 'Departmental') === $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-3">
                             <label class="form-label">Description</label>
                             <input type="text" name="description" value="{{ old('description', $role->description) }}"
                                 class="form-control @error('description') is-invalid @enderror"
@@ -56,7 +64,7 @@
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <label class="form-label">Role Code</label>
                             <input type="text" class="form-control font-monospace"
                                 value="{{ $role->role_code ?? $role->code }}" readonly>

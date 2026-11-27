@@ -190,5 +190,30 @@ function addPoRow() {
     tbody.appendChild(tr);
     poIdx++;
 }
+
+document.addEventListener('DOMContentLoaded', function () {
+    const supSel = document.querySelector('select[name="supplier_id"]');
+    const payInput = document.querySelector('input[name="payment_terms"]');
+    const delTermsInput = document.querySelector('input[name="delivery_terms"]');
+    const expDateInput = document.querySelector('input[name="expected_delivery_date"]');
+    if (!supSel) return;
+
+    supSel.addEventListener('change', function () {
+        const supId = this.value;
+        if (!supId) return;
+        fetch(`{{ url('masters/suppliers') }}/${supId}/commercial-defaults`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (!data) return;
+                if (payInput && data.payment_terms) payInput.value = data.payment_terms;
+                if (delTermsInput && data.delivery_terms && !delTermsInput.value) delTermsInput.value = data.delivery_terms;
+                if (expDateInput && data.standard_lead_time_days) {
+                    const dt = new Date();
+                    dt.setDate(dt.getDate() + Number(data.standard_lead_time_days));
+                    expDateInput.value = dt.toISOString().split('T')[0];
+                }
+            }).catch(() => {});
+    });
+});
 </script>
 @endsection

@@ -11,8 +11,28 @@ class SupplierGstRegistration extends Model
 
     protected $casts = [
         'effective_date' => 'date',
+        'effective_from' => 'date',
+        'effective_to'   => 'date',
         'is_default'     => 'boolean',
     ];
+
+    public function isCurrentlyEffective(?\Carbon\CarbonInterface $onDate = null): bool
+    {
+        $effStatus = $this->gst_status ?: $this->status;
+        if ($effStatus !== 'Active') {
+            return false;
+        }
+        $date = ($onDate ?? now())->toDateString();
+        $from = $this->effective_from?->toDateString() ?? $this->effective_date?->toDateString();
+        $to = $this->effective_to?->toDateString();
+        if ($from && $date < $from) {
+            return false;
+        }
+        if ($to && $date > $to) {
+            return false;
+        }
+        return true;
+    }
 
     public function supplier()
     {

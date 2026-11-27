@@ -10,7 +10,15 @@ class Role extends Model
         'role_code',
         'role_name',
         'description',
+        'role_category',
+        'is_system_role',
         'status',
+        'created_by',
+        'updated_by',
+    ];
+
+    protected $casts = [
+        'is_system_role' => 'boolean',
     ];
 
     public function getNameAttribute(): ?string

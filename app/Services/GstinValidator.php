@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\StateMaster;
+use App\Models\SupplierGstRegistration;
 
 class GstinValidator
 {
@@ -47,8 +48,13 @@ class GstinValidator
     /**
      * Validate an array of registration repeater rows and populate errors on $validator.
      */
-    public static function validateRegistrationRows($validator, array $rows, string $fieldPrefix = 'gst_registrations'): void
-    {
+    public static function validateRegistrationRows(
+        $validator,
+        array $rows,
+        string $fieldPrefix = 'gst_registrations',
+        ?string $partyType = null,
+        ?int $ignorePartyId = null
+    ): void {
         $seen = [];
         foreach ($rows as $idx => $row) {
             if (!is_array($row)) {
@@ -74,6 +80,24 @@ class GstinValidator
             $err = self::validateAgainstState($gstin, $stateId);
             if ($err) {
                 $validator->errors()->add("{$fieldPrefix}.{$idx}.gstin", $err);
+            }
+
+            $effFrom = $row['effective_from'] ?? ($row['effective_date'] ?? null);
+            $effTo = $row['effective_to'] ?? null;
+            if (!empty($effFrom) && !empty($effTo) && $effTo < $effFrom) {
+                $validator->errors()->add("{$fieldPrefix}.{$idx}.effective_to", 'Effective To date must be on or after Effective From date.');
+            }
+
+            $rowStatus = $row['gst_status'] ?? ($row['status'] ?? 'Active');
+            if ($partyType === 'supplier' && $rowStatus === 'Active') {
+                $conflict = SupplierGstRegistration::where('gstin', $gstin)
+                    ->where('status', 'Active')
+                    ->when($ignorePartyId, fn ($q) => $q->where('supplier_id', '!=', $ignorePartyId))
+                    ->whereHas('supplier', fn ($q) => $q->whereNull('deleted_at'))
+                    ->exists();
+                if ($conflict) {
+                    $validator->errors()->add("{$fieldPrefix}.{$idx}.gstin", "GSTIN '{$gstin}' is already active on another supplier.");
+                }
             }
         }
     }

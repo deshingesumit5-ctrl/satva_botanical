@@ -143,17 +143,52 @@ class PermissionService
     }
 
     /**
-     * Sync permissions for a role by permission codes, ensuring DB rows exist and clearing cache.
+     * Sync permissions for a role by permission codes, ensuring DB rows exist, recording granular diffs, and clearing cache.
      */
-    public static function syncRolePermissions(Role $role, array $permissionCodes): void
+    public static function syncRolePermissions(Role $role, array $permissionCodes, ?string $changeReason = null): void
     {
         self::ensurePermissionsExist();
 
+        $oldCodes = $role->permissions()->pluck('code')->all();
         $normalizedCodes = self::normalizePermissionCodes($permissionCodes);
-        $permissionIds = Permission::whereIn('code', $normalizedCodes)->pluck('id')->toArray();
+        $permissionRows = Permission::whereIn('code', $normalizedCodes)->get(['id', 'code', 'module', 'screen', 'action']);
+        $permissionIds = $permissionRows->pluck('id')->toArray();
 
         $role->permissions()->sync($permissionIds);
         $role->unsetRelation('permissions');
+
+        if (Schema::hasTable('role_permission_audits')) {
+            $newSet = array_flip($permissionRows->pluck('code')->all());
+            $oldSet = array_flip($oldCodes);
+            $allChanged = array_unique(array_merge(array_keys($oldSet), array_keys($newSet)));
+            $actorId = \Illuminate\Support\Facades\Auth::id();
+            $now = now();
+            $auditRows = [];
+            foreach ($allChanged as $code) {
+                $wasAllowed = isset($oldSet[$code]);
+                $isAllowed = isset($newSet[$code]);
+                if ($wasAllowed === $isAllowed) {
+                    continue;
+                }
+                $parts = explode('.', $code);
+                $menuCode = count($parts) >= 2 ? "{$parts[0]}.{$parts[1]}" : $code;
+                $actionCode = $parts[2] ?? 'view';
+                $auditRows[] = [
+                    'role_id'         => $role->id,
+                    'menu_code'       => $menuCode,
+                    'action_code'     => $actionCode,
+                    'permission_code' => $code,
+                    'old_permission'  => $wasAllowed,
+                    'new_permission'  => $isAllowed,
+                    'changed_by'      => $actorId,
+                    'changed_at'      => $now,
+                    'change_reason'   => $changeReason,
+                ];
+            }
+            if (!empty($auditRows)) {
+                \App\Models\RolePermissionAudit::insert($auditRows);
+            }
+        }
 
         Cache::flush();
     }
@@ -246,6 +281,36 @@ class PermissionService
             if ($resource === 'materials' && $routeAction === 'finalize') {
                 return ['masters.materials.edit', 'masters.materials.add'];
             }
+            if ($resource === 'employees') {
+                if ($routeAction === 'eligible-for-user') {
+                    return ['admin.users.view', 'admin.users.add', 'masters.employees.view'];
+                }
+            }
+            if ($resource === 'suppliers') {
+                if (in_array($routeAction, ['check-duplicates', 'duplicate-check', 'commercial-defaults'], true)) {
+                    return ['masters.suppliers.view', 'masters.suppliers.add', 'purchase.orders.add'];
+                }
+                if ($routeAction === 'export') {
+                    return 'masters.suppliers.export';
+                }
+                if ($routeAction === 'submit') {
+                    return ['masters.suppliers.submit', 'masters.suppliers.edit'];
+                }
+                if ($routeAction === 'approve') {
+                    return ['masters.suppliers.approve', 'masters.suppliers.edit'];
+                }
+                if ($routeAction === 'reject') {
+                    return ['masters.suppliers.reject', 'masters.suppliers.approve', 'masters.suppliers.edit'];
+                }
+                if (in_array($routeAction, ['block', 'activate', 'deactivate', 'verify-bank'], true)) {
+                    return ['masters.suppliers.edit', 'masters.suppliers.activate', 'masters.suppliers.deactivate'];
+                }
+                if (str_contains($routeName, 'suppliers.documents.')) {
+                    return str_ends_with($routeName, '.download')
+                        ? ['masters.suppliers.download', 'masters.suppliers.view']
+                        : ['masters.suppliers.upload', 'masters.suppliers.edit'];
+                }
+            }
             $permAction = self::mapResourceAction($routeAction, $method);
             return "masters.{$resource}.{$permAction}";
         }
@@ -254,20 +319,45 @@ class PermissionService
         if (str_starts_with($routeName, 'admin.')) {
             if (str_starts_with($routeName, 'admin.users.')) {
                 $routeAction = substr($routeName, strlen('admin.users.'));
+                if ($routeAction === 'roles') {
+                    return ['admin.role_assignments.view', 'admin.role_assignments.edit', 'admin.users.edit'];
+                }
                 $permAction = self::mapResourceAction($routeAction, $method);
                 return "admin.users.{$permAction}";
             }
             if (str_starts_with($routeName, 'admin.roles.')) {
                 $routeAction = substr($routeName, strlen('admin.roles.'));
+                if ($routeAction === 'duplicate') {
+                    return ['admin.roles.add', 'admin.roles.edit'];
+                }
                 $permAction = self::mapResourceAction($routeAction, $method);
                 return "admin.roles.{$permAction}";
+            }
+            if (str_starts_with($routeName, 'admin.role-assignments.')) {
+                $routeAction = substr($routeName, strlen('admin.role-assignments.'));
+                $permAction = self::mapResourceAction($routeAction, $method);
+                return "admin.role_assignments.{$permAction}";
             }
             if (str_starts_with($routeName, 'admin.permissions.')) {
                 $routeAction = substr($routeName, strlen('admin.permissions.'));
                 if ($routeAction === 'index' && $method === 'GET') {
                     return 'admin.permissions.view';
                 }
+                if (in_array($routeAction, ['approve-change', 'reject-change'], true)) {
+                    return ['admin.permissions.approve', 'admin.permissions.edit'];
+                }
                 return ['admin.permissions.edit', 'admin.permissions.add'];
+            }
+            if (str_starts_with($routeName, 'admin.reports.')) {
+                if (str_contains($routeName, 'user-access')) {
+                    return str_contains($routeName, 'export') ? 'admin.user_access_report.export' : 'admin.user_access_report.view';
+                }
+                if (str_contains($routeName, 'role-permissions')) {
+                    return str_contains($routeName, 'export') ? 'admin.role_permission_report.export' : 'admin.role_permission_report.view';
+                }
+                if (str_contains($routeName, 'access-audit')) {
+                    return str_contains($routeName, 'export') ? 'admin.access_audit_report.export' : 'admin.access_audit_report.view';
+                }
             }
             if (str_starts_with($routeName, 'admin.audit-trail.')) {
                 return 'admin.audit.view';

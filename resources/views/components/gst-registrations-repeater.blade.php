@@ -1,6 +1,7 @@
 @php
     $prefix = $fieldPrefix ?? 'gst_registrations';
     $widgetId = $widgetId ?? ('gstRegWidget_' . uniqid());
+    $extended = (bool) ($extendedSupplierFields ?? false);
     $statesRegular = \App\Models\StateMaster::dropdownOptions(null, false);
     $statesWithSpecial = \App\Models\StateMaster::dropdownOptions(null, true);
     $stateCodeMap = $statesWithSpecial->pluck('gst_state_code', 'id')->toArray();
@@ -11,10 +12,18 @@
             return [
                 'id' => $r->id,
                 'gstin' => $r->gstin,
+                'registration_type' => $r->registration_type ?? 'Regular',
                 'state_id' => $r->state_id,
                 'registration_address' => $r->registration_address,
+                'gst_pincode' => $r->gst_pincode ?? '',
                 'effective_date' => $r->effective_date ? \Carbon\Carbon::parse($r->effective_date)->format('Y-m-d') : '',
+                'effective_from' => $r->effective_from ? \Carbon\Carbon::parse($r->effective_from)->format('Y-m-d') : ($r->effective_date ? \Carbon\Carbon::parse($r->effective_date)->format('Y-m-d') : ''),
+                'effective_to' => $r->effective_to ? \Carbon\Carbon::parse($r->effective_to)->format('Y-m-d') : '',
                 'status' => $r->status ?? 'Active',
+                'gst_status' => $r->gst_status ?? ($r->status ?? 'Active'),
+                'verification_status' => $r->verification_status ?? 'Pending',
+                'remarks' => $r->remarks ?? '',
+                'existing_certificate_path' => $r->certificate_path ?? '',
                 'is_default' => (bool) ($r->is_default ?? false),
             ];
         })->values()->all() : [];
@@ -70,13 +79,18 @@
             <table class="table table-sm table-bordered align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 175px;">GSTIN *</th>
-                        <th style="min-width: 210px;">GST Registration State *</th>
-                        <th style="width: 90px;">State Code</th>
+                        <th style="min-width: 170px;">GSTIN *</th>
+                        @if($extended)<th style="min-width: 120px;">Reg. Type</th>@endif
+                        <th style="min-width: 200px;">GST Registration State *</th>
+                        <th style="width: 80px;">Code</th>
                         <th style="min-width: 170px;">Registration Address</th>
-                        <th style="width: 135px;">Effective Date</th>
-                        <th style="width: 110px;">Status</th>
-                        <th style="width: 75px;" class="text-center">Default</th>
+                        @if($extended)<th style="width: 100px;">Pincode</th>@endif
+                        <th style="width: 130px;">{{ $extended ? 'Effective From' : 'Effective Date' }}</th>
+                        @if($extended)<th style="width: 130px;">Effective To</th>@endif
+                        <th style="width: 115px;">Status</th>
+                        @if($extended)<th style="width: 125px;">Verification</th>@endif
+                        @if($extended)<th style="min-width: 150px;">GST Certificate</th>@endif
+                        <th style="width: 70px;" class="text-center">Default</th>
                         <th style="width: 55px;" class="text-end">Action</th>
                     </tr>
                 </thead>
@@ -87,14 +101,28 @@
                             $rowStateCode = $rowStateId && isset($stateCodeMap[$rowStateId]) ? $stateCodeMap[$rowStateId] : '';
                             $rowOptions = \App\Models\StateMaster::dropdownOptions($rowStateId, $includeSpecialDefault);
                             $gstinErr = $errors->first("{$prefix}.{$idx}.gstin");
+                            $effFromVal = $row['effective_from'] ?? ($row['effective_date'] ?? '');
+                            $rowGstStatus = $row['gst_status'] ?? ($row['status'] ?? 'Active');
                         @endphp
                         <tr class="gst-reg-row" data-row-index="{{ $idx }}">
                             <td>
+                                @if(!empty($row['id']))
+                                    <input type="hidden" name="{{ $prefix }}[{{ $idx }}][id]" value="{{ $row['id'] }}">
+                                @endif
                                 <input type="text" name="{{ $prefix }}[{{ $idx }}][gstin]"
                                     class="form-control form-control-sm text-uppercase gst-row-gstin {{ $gstinErr ? 'is-invalid' : '' }}"
                                     maxlength="15" value="{{ strtoupper($row['gstin'] ?? '') }}" placeholder="27AABCU9603R1ZM">
                                 @if($gstinErr)<div class="invalid-feedback">{{ $gstinErr }}</div>@endif
                             </td>
+                            @if($extended)
+                                <td>
+                                    <select name="{{ $prefix }}[{{ $idx }}][registration_type]" class="form-select form-select-sm">
+                                        @foreach(['Regular', 'Composition', 'SEZ', 'Other'] as $rt)
+                                            <option value="{{ $rt }}" {{ ($row['registration_type'] ?? 'Regular') === $rt ? 'selected' : '' }}>{{ $rt }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                            @endif
                             <td>
                                 <select name="{{ $prefix }}[{{ $idx }}][state_id]" class="form-select form-select-sm gst-row-state">
                                     <option value="">Select GST State</option>
@@ -115,16 +143,52 @@
                                 <input type="text" name="{{ $prefix }}[{{ $idx }}][registration_address]"
                                     class="form-control form-control-sm" value="{{ $row['registration_address'] ?? '' }}" placeholder="Branch / Registration address">
                             </td>
-                            <td>
-                                <input type="date" name="{{ $prefix }}[{{ $idx }}][effective_date]"
-                                    class="form-control form-control-sm" value="{{ $row['effective_date'] ?? '' }}">
-                            </td>
-                            <td>
-                                <select name="{{ $prefix }}[{{ $idx }}][status]" class="form-select form-select-sm">
-                                    <option value="Active" {{ ($row['status'] ?? 'Active') === 'Active' ? 'selected' : '' }}>Active</option>
-                                    <option value="Inactive" {{ ($row['status'] ?? 'Active') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
-                                </select>
-                            </td>
+                            @if($extended)
+                                <td>
+                                    <input type="text" name="{{ $prefix }}[{{ $idx }}][gst_pincode]"
+                                        class="form-control form-control-sm" value="{{ $row['gst_pincode'] ?? '' }}" placeholder="Pincode" maxlength="10">
+                                </td>
+                                <td>
+                                    <input type="date" name="{{ $prefix }}[{{ $idx }}][effective_from]"
+                                        class="form-control form-control-sm" value="{{ $effFromVal }}">
+                                </td>
+                                <td>
+                                    <input type="date" name="{{ $prefix }}[{{ $idx }}][effective_to]"
+                                        class="form-control form-control-sm" value="{{ $row['effective_to'] ?? '' }}">
+                                </td>
+                                <td>
+                                    <select name="{{ $prefix }}[{{ $idx }}][gst_status]" class="form-select form-select-sm">
+                                        @foreach(['Active', 'Inactive', 'Expired', 'Cancelled', 'Suspended'] as $gs)
+                                            <option value="{{ $gs }}" {{ $rowGstStatus === $gs ? 'selected' : '' }}>{{ $gs }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="{{ $prefix }}[{{ $idx }}][verification_status]" class="form-select form-select-sm">
+                                        @foreach(['Pending', 'Verified', 'Not Verified', 'Failed'] as $vs)
+                                            <option value="{{ $vs }}" {{ ($row['verification_status'] ?? 'Pending') === $vs ? 'selected' : '' }}>{{ $vs }}</option>
+                                        @endforeach
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="file" name="{{ $prefix }}[{{ $idx }}][certificate]" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png">
+                                    @if(!empty($row['existing_certificate_path']))
+                                        <input type="hidden" name="{{ $prefix }}[{{ $idx }}][existing_certificate_path]" value="{{ $row['existing_certificate_path'] }}">
+                                        <small class="text-success d-block">Certificate on file</small>
+                                    @endif
+                                </td>
+                            @else
+                                <td>
+                                    <input type="date" name="{{ $prefix }}[{{ $idx }}][effective_date]"
+                                        class="form-control form-control-sm" value="{{ $row['effective_date'] ?? '' }}">
+                                </td>
+                                <td>
+                                    <select name="{{ $prefix }}[{{ $idx }}][status]" class="form-select form-select-sm">
+                                        <option value="Active" {{ ($row['status'] ?? 'Active') === 'Active' ? 'selected' : '' }}>Active</option>
+                                        <option value="Inactive" {{ ($row['status'] ?? 'Active') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
+                                    </select>
+                                </td>
+                            @endif
                             <td class="text-center">
                                 <input type="radio" class="form-check-input gst-default-radio"
                                     name="{{ $prefix }}_default_radio" value="{{ $idx }}"
@@ -155,6 +219,16 @@
                 <input type="text" name="{{ $prefix }}[__IDX__][gstin]"
                     class="form-control form-control-sm text-uppercase gst-row-gstin" maxlength="15" placeholder="27AABCU9603R1ZM">
             </td>
+            @if($extended)
+                <td>
+                    <select name="{{ $prefix }}[__IDX__][registration_type]" class="form-select form-select-sm">
+                        <option value="Regular" selected>Regular</option>
+                        <option value="Composition">Composition</option>
+                        <option value="SEZ">SEZ</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </td>
+            @endif
             <td>
                 <select name="{{ $prefix }}[__IDX__][state_id]" class="form-select form-select-sm gst-row-state">
                     <option value="">Select GST State</option>
@@ -169,13 +243,37 @@
             </td>
             <td><input type="text" class="form-control form-control-sm text-center bg-light gst-row-code" readonly tabindex="-1"></td>
             <td><input type="text" name="{{ $prefix }}[__IDX__][registration_address]" class="form-control form-control-sm" placeholder="Branch / Registration address"></td>
-            <td><input type="date" name="{{ $prefix }}[__IDX__][effective_date]" class="form-control form-control-sm"></td>
-            <td>
-                <select name="{{ $prefix }}[__IDX__][status]" class="form-select form-select-sm">
-                    <option value="Active" selected>Active</option>
-                    <option value="Inactive">Inactive</option>
-                </select>
-            </td>
+            @if($extended)
+                <td><input type="text" name="{{ $prefix }}[__IDX__][gst_pincode]" class="form-control form-control-sm" placeholder="Pincode" maxlength="10"></td>
+                <td><input type="date" name="{{ $prefix }}[__IDX__][effective_from]" class="form-control form-control-sm"></td>
+                <td><input type="date" name="{{ $prefix }}[__IDX__][effective_to]" class="form-control form-control-sm"></td>
+                <td>
+                    <select name="{{ $prefix }}[__IDX__][gst_status]" class="form-select form-select-sm">
+                        <option value="Active" selected>Active</option>
+                        <option value="Inactive">Inactive</option>
+                        <option value="Expired">Expired</option>
+                        <option value="Cancelled">Cancelled</option>
+                        <option value="Suspended">Suspended</option>
+                    </select>
+                </td>
+                <td>
+                    <select name="{{ $prefix }}[__IDX__][verification_status]" class="form-select form-select-sm">
+                        <option value="Pending" selected>Pending</option>
+                        <option value="Verified">Verified</option>
+                        <option value="Not Verified">Not Verified</option>
+                        <option value="Failed">Failed</option>
+                    </select>
+                </td>
+                <td><input type="file" name="{{ $prefix }}[__IDX__][certificate]" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png"></td>
+            @else
+                <td><input type="date" name="{{ $prefix }}[__IDX__][effective_date]" class="form-control form-control-sm"></td>
+                <td>
+                    <select name="{{ $prefix }}[__IDX__][status]" class="form-select form-select-sm">
+                        <option value="Active" selected>Active</option>
+                        <option value="Inactive">Inactive</option>
+                    </select>
+                </td>
+            @endif
             <td class="text-center">
                 <input type="radio" class="form-check-input gst-default-radio" name="{{ $prefix }}_default_radio" value="__IDX__">
                 <input type="hidden" class="gst-default-hidden" name="{{ $prefix }}[__IDX__][is_default]" value="0">
@@ -313,7 +411,6 @@ document.addEventListener('DOMContentLoaded', function () {
         syncDefaultRadios();
     });
 
-    // Global helper for single address State dropdown + "Include special reference entries" toggle
     document.querySelectorAll('.state-special-toggle').forEach(function (cb) {
         const targetSelector = cb.getAttribute('data-target-select');
         const select = document.querySelector(targetSelector);

@@ -33,10 +33,12 @@ class DocumentNumberingSeeder extends Seeder
             ['document_type' => 'RECIPE', 'prefix' => 'RCP', 'starting_number' => 1, 'number_format' => '{PREFIX}/{FY}/{NUM}'],
             ['document_type' => 'TRANSFER', 'prefix' => 'TRF', 'starting_number' => 1, 'number_format' => '{PREFIX}/{FY}/{NUM}'],
             ['document_type' => 'ADJUSTMENT', 'prefix' => 'ADJ', 'starting_number' => 1, 'number_format' => '{PREFIX}/{FY}/{NUM}'],
+            ['document_type' => 'EMP', 'prefix' => 'EMP', 'starting_number' => 1, 'number_format' => '{PREFIX}-{NUM}'],
+            ['document_type' => 'SUP', 'prefix' => 'SUP', 'starting_number' => 1, 'number_format' => '{PREFIX}-{NUM}'],
         ];
 
         foreach ($types as $item) {
-            DocumentNumbering::updateOrCreate(
+            DocumentNumbering::firstOrCreate(
                 ['document_type' => $item['document_type']],
                 [
                     'prefix' => $item['prefix'],

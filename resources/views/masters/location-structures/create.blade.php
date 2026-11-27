@@ -20,7 +20,7 @@
                     <div class="d-flex justify-content-end gap-2 mt-4">
                         <a href="{{ route('masters.location-structures.index') }}" class="btn btn-light">Cancel</a>
                         <button type="submit" name="save_action" value="draft" data-draft-btn="1" class="btn btn-outline-success">Save as Draft</button>
-                        <button type="submit" name="save_action" value="activate" class="btn btn-primary-sattva">Confirm & Activate</button>
+                        <button type="submit" name="save_action" value="activate" data-primary-submit="1" data-confirm-title="Do you want to confirm and activate this location structure?" class="btn btn-primary-sattva">Confirm & Activate</button>
                     </div>
                 </form>
             </div>

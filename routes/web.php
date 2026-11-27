@@ -14,6 +14,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Masters\PlantController;
 use App\Http\Controllers\Masters\CompanyController;
 use App\Http\Controllers\Masters\DepartmentController;
+use App\Http\Controllers\Masters\EmployeeController;
 use App\Http\Controllers\Masters\WarehouseController;
 use App\Http\Controllers\Masters\LocationTypeController;
 use App\Http\Controllers\Masters\LocationStructureController;
@@ -32,8 +33,10 @@ use App\Http\Controllers\Masters\EquipmentController;
 use App\Http\Controllers\Masters\QcTestController;
 
 // Admin & Settings
+use App\Http\Controllers\Admin\AccessReportController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\RoleController;
+use App\Http\Controllers\Admin\RoleAssignmentController;
 use App\Http\Controllers\Admin\PermissionMatrixController;
 use App\Http\Controllers\Admin\AuditTrailController;
 use App\Http\Controllers\Settings\CompanySettingController;
@@ -141,6 +144,11 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('departments', DepartmentController::class);
         Route::post('departments/{department}/toggle-status', [DepartmentController::class, 'toggleStatus'])->name('departments.toggle-status');
 
+        Route::get('employees/eligible-for-user', [EmployeeController::class, 'eligibleForUser'])->name('employees.eligible-for-user');
+        Route::get('employees/export', [EmployeeController::class, 'export'])->name('employees.export');
+        Route::resource('employees', EmployeeController::class);
+        Route::post('employees/{employee}/toggle-status', [EmployeeController::class, 'toggleStatus'])->name('employees.toggle-status');
+
         Route::post('warehouses/types', [WarehouseController::class, 'storeType'])->name('warehouses.types.store');
         Route::resource('warehouses', WarehouseController::class);
         Route::post('warehouses/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])->name('warehouses.toggle-status');
@@ -186,8 +194,18 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('materials', MaterialController::class);
         Route::post('materials/{material}/toggle-status', [MaterialController::class, 'toggleStatus'])->name('materials.toggle-status');
 
+        Route::get('suppliers/check-duplicates', [SupplierController::class, 'checkDuplicates'])->name('suppliers.check-duplicates');
+        Route::get('suppliers/export', [SupplierController::class, 'export'])->name('suppliers.export');
+        Route::get('suppliers/{supplier}/commercial-defaults', [SupplierController::class, 'commercialDefaults'])->name('suppliers.commercial-defaults');
         Route::resource('suppliers', SupplierController::class);
         Route::post('suppliers/{supplier}/toggle-status', [SupplierController::class, 'toggleStatus'])->name('suppliers.toggle-status');
+        Route::post('suppliers/{supplier}/submit', [SupplierController::class, 'submit'])->name('suppliers.submit');
+        Route::post('suppliers/{supplier}/approve', [SupplierController::class, 'approve'])->name('suppliers.approve');
+        Route::post('suppliers/{supplier}/reject', [SupplierController::class, 'reject'])->name('suppliers.reject');
+        Route::post('suppliers/{supplier}/block', [SupplierController::class, 'block'])->name('suppliers.block');
+        Route::post('suppliers/{supplier}/bank-details/{bankDetail}/verify', [SupplierController::class, 'verifyBank'])->name('suppliers.verify-bank');
+        Route::post('suppliers/{supplier}/documents', [SupplierController::class, 'uploadDocument'])->name('suppliers.documents.upload');
+        Route::get('suppliers/{supplier}/documents/{document}/download', [SupplierController::class, 'downloadDocument'])->name('suppliers.documents.download');
 
         Route::resource('customers', CustomerController::class);
         Route::post('customers/{customer}/toggle-status', [CustomerController::class, 'toggleStatus'])->name('customers.toggle-status');
@@ -219,13 +237,24 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('users', UserController::class);
         Route::post('users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status');
         Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.reset-password');
+        Route::match(['get', 'post'], 'users/{user}/roles', [RoleAssignmentController::class, 'userRoles'])->name('users.roles');
 
+        Route::post('roles/{role}/duplicate', [RoleController::class, 'duplicate'])->name('roles.duplicate');
         Route::resource('roles', RoleController::class);
+
+        Route::get('role-assignments', [RoleAssignmentController::class, 'index'])->name('role-assignments.index');
+        Route::post('role-assignments', [RoleAssignmentController::class, 'store'])->name('role-assignments.store');
 
         Route::get('permissions', [PermissionMatrixController::class, 'index'])->name('permissions.index');
         Route::post('permissions', [PermissionMatrixController::class, 'save'])->name('permissions.save');
         Route::put('permissions', [PermissionMatrixController::class, 'save'])->name('permissions.update');
         Route::post('permissions/update', [PermissionMatrixController::class, 'save']);
+        Route::post('permissions/changes/{changeRequest}/approve', [PermissionMatrixController::class, 'approveChange'])->name('permissions.approve-change');
+        Route::post('permissions/changes/{changeRequest}/reject', [PermissionMatrixController::class, 'rejectChange'])->name('permissions.reject-change');
+
+        Route::get('reports/user-access', [AccessReportController::class, 'userAccess'])->name('reports.user-access');
+        Route::get('reports/role-permissions', [AccessReportController::class, 'rolePermissions'])->name('reports.role-permissions');
+        Route::get('reports/access-audit', [AccessReportController::class, 'accessAudit'])->name('reports.access-audit');
 
         Route::get('audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
     });

@@ -149,7 +149,45 @@ class PurchaseOrderController extends Controller
             ];
         }
 
-        $supplier = Supplier::findOrFail($validated['supplier_id']);
+        $supplier = Supplier::with('activeCommercialTerm')->findOrFail($validated['supplier_id']);
+        if ($supplier->effective_status !== 'Active') {
+            $msg = "Supplier '{$supplier->name}' is {$supplier->effective_status} and cannot be selected for new Purchase Orders.";
+            return $request->expectsJson()
+                ? response()->json(['message' => $msg, 'errors' => ['supplier_id' => [$msg]]], 422)
+                : back()->withInput()->withErrors(['supplier_id' => $msg]);
+        }
+
+        $supplierTerm = $supplier->activeCommercialTerm;
+        $defaultPaymentTerms = $supplierTerm?->payment_terms ?? $supplier->payment_terms;
+        if (empty($validated['payment_terms']) && $defaultPaymentTerms) {
+            $validated['payment_terms'] = $defaultPaymentTerms;
+        }
+        if (empty($validated['delivery_terms']) && $supplierTerm?->delivery_terms) {
+            $validated['delivery_terms'] = $supplierTerm->delivery_terms;
+        }
+        $paymentOverrideReason = null;
+        if (!empty($defaultPaymentTerms) && !empty($validated['payment_terms']) && trim((string) $validated['payment_terms']) !== trim((string) $defaultPaymentTerms)) {
+            $paymentOverrideReason = "Payment terms overridden from '{$defaultPaymentTerms}' to '{$validated['payment_terms']}'";
+        }
+
+        $creditWarning = null;
+        if ($supplierTerm && $supplierTerm->credit_limit !== null && (float) $supplierTerm->credit_limit > 0) {
+            $invoiced = (float) \App\Models\PurchaseInvoice::where('supplier_id', $supplier->id)->sum('total_amount');
+            $paid = (float) \App\Models\SupplierPayment::where('supplier_id', $supplier->id)->sum('amount');
+            $projected = max(0, (float) ($supplier->opening_balance ?? 0) + $invoiced - $paid) + $subtotal + $taxTotal;
+            if ($projected > (float) $supplierTerm->credit_limit) {
+                $action = \App\Models\SystemSetting::getVal('supplier_credit_limit_action', 'Warn');
+                $limitMsg = "Projected supplier balance (₹" . number_format($projected, 2) . ") exceeds approved credit limit (₹" . number_format((float) $supplierTerm->credit_limit, 2) . ").";
+                if ($action === 'Block') {
+                    return $request->expectsJson()
+                        ? response()->json(['message' => $limitMsg, 'errors' => ['supplier_id' => [$limitMsg]]], 422)
+                        : back()->withInput()->withErrors(['supplier_id' => $limitMsg]);
+                } elseif ($action === 'Warn') {
+                    $creditWarning = $limitMsg;
+                }
+            }
+        }
+
         try {
             $gst = $this->gstResolver->resolveForPurchase(
                 !empty($validated['company_gst_registration_id']) ? (int) $validated['company_gst_registration_id'] : null,
@@ -168,7 +206,7 @@ class PurchaseOrderController extends Controller
 
         $poNumber = $this->docService->generate('PO');
 
-        $po = DB::transaction(function () use ($validated, $poNumber, $subtotal, $taxTotal, $gst, $poMaterials, $gstOverrides) {
+        $po = DB::transaction(function () use ($validated, $poNumber, $subtotal, $taxTotal, $gst, $poMaterials, $gstOverrides, $paymentOverrideReason, $defaultPaymentTerms) {
             $grandTotal = $subtotal + $taxTotal;
             $prId = $validated['pr_id'] ?? $validated['purchase_requisition_id'] ?? null;
             $poDate = $validated['order_date'] ?? now()->toDateString();
@@ -230,11 +268,18 @@ class PurchaseOrderController extends Controller
             if (!empty($gstOverrides)) {
                 AuditService::log('purchase', $order->po_number, 'gst_rate_override', null, ['overrides' => $gstOverrides], 'PO line GST rate differed from Material Master default');
             }
+            if ($paymentOverrideReason) {
+                AuditService::log('purchase', $order->po_number, 'payment_terms_override', ['default' => $defaultPaymentTerms], ['override' => $validated['payment_terms']], $paymentOverrideReason);
+            }
             AuditService::log('purchase', $order->po_number, 'create_po', null, $order->toArray(), 'Created purchase order');
             return $order;
         });
 
-        return redirect()->route('purchase.orders.show', $po->id)->with('success', "Purchase Order {$po->po_number} created.");
+        $redirect = redirect()->route('purchase.orders.show', $po->id)->with('success', "Purchase Order {$po->po_number} created.");
+        if ($creditWarning) {
+            $redirect->with('warning', $creditWarning);
+        }
+        return $redirect;
     }
 
     public function show(PurchaseOrder $order)
@@ -344,7 +389,45 @@ class PurchaseOrderController extends Controller
             ];
         }
 
-        $supplier = Supplier::findOrFail($validated['supplier_id']);
+        $supplier = Supplier::with('activeCommercialTerm')->findOrFail($validated['supplier_id']);
+        if ($supplier->effective_status !== 'Active') {
+            $msg = "Supplier '{$supplier->name}' is {$supplier->effective_status} and cannot be selected for new Purchase Orders.";
+            return $request->expectsJson()
+                ? response()->json(['message' => $msg, 'errors' => ['supplier_id' => [$msg]]], 422)
+                : back()->withInput()->withErrors(['supplier_id' => $msg]);
+        }
+
+        $supplierTerm = $supplier->activeCommercialTerm;
+        $defaultPaymentTerms = $supplierTerm?->payment_terms ?? $supplier->payment_terms;
+        if (empty($validated['payment_terms']) && $defaultPaymentTerms) {
+            $validated['payment_terms'] = $defaultPaymentTerms;
+        }
+        if (empty($validated['delivery_terms']) && $supplierTerm?->delivery_terms) {
+            $validated['delivery_terms'] = $supplierTerm->delivery_terms;
+        }
+        $paymentOverrideReason = null;
+        if (!empty($defaultPaymentTerms) && !empty($validated['payment_terms']) && trim((string) $validated['payment_terms']) !== trim((string) $defaultPaymentTerms)) {
+            $paymentOverrideReason = "Payment terms overridden from '{$defaultPaymentTerms}' to '{$validated['payment_terms']}'";
+        }
+
+        $creditWarning = null;
+        if ($supplierTerm && $supplierTerm->credit_limit !== null && (float) $supplierTerm->credit_limit > 0) {
+            $invoiced = (float) \App\Models\PurchaseInvoice::where('supplier_id', $supplier->id)->sum('total_amount');
+            $paid = (float) \App\Models\SupplierPayment::where('supplier_id', $supplier->id)->sum('amount');
+            $projected = max(0, (float) ($supplier->opening_balance ?? 0) + $invoiced - $paid) + $subtotal + $taxTotal;
+            if ($projected > (float) $supplierTerm->credit_limit) {
+                $action = \App\Models\SystemSetting::getVal('supplier_credit_limit_action', 'Warn');
+                $limitMsg = "Projected supplier balance (₹" . number_format($projected, 2) . ") exceeds approved credit limit (₹" . number_format((float) $supplierTerm->credit_limit, 2) . ").";
+                if ($action === 'Block') {
+                    return $request->expectsJson()
+                        ? response()->json(['message' => $limitMsg, 'errors' => ['supplier_id' => [$limitMsg]]], 422)
+                        : back()->withInput()->withErrors(['supplier_id' => $limitMsg]);
+                } elseif ($action === 'Warn') {
+                    $creditWarning = $limitMsg;
+                }
+            }
+        }
+
         try {
             $gst = $this->gstResolver->resolveForPurchase(
                 !empty($validated['company_gst_registration_id']) ? (int) $validated['company_gst_registration_id'] : $order->company_gst_registration_id,
