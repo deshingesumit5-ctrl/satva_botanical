@@ -164,8 +164,8 @@ class BulkLocationController extends Controller
 
         if ($search = trim((string) $request->input('parent_search'))) {
             $parentQuery->where(function ($q) use ($search) {
-                $q->where('location_code', 'like', "%{$search}%")
-                    ->orWhere('name', 'like', "%{$search}%");
+                $q->whereLike('location_code', "%{$search}%")
+                    ->orWhereLike('name', "%{$search}%");
             });
         }
 

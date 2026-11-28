@@ -28,8 +28,8 @@ class StockAdjustmentController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('adjustment_number', 'like', "%{$search}%")
-                  ->orWhere('reason', 'like', "%{$search}%");
+                $q->whereLike('adjustment_number', "%{$search}%")
+                  ->orWhereLike('reason', "%{$search}%");
             });
         }
 

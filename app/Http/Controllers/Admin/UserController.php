@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserRoleAudit;
 use App\Models\UserRoleMapping;
 use App\Services\AuditService;
+use App\Support\MediaStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -27,11 +28,11 @@ class UserController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('username', 'like', "%{$search}%")
-                    ->orWhere('user_id', 'like', "%{$search}%")
-                    ->orWhereHas('employee', fn ($eq) => $eq->where('employee_code', 'like', "%{$search}%")->orWhere('employee_name', 'like', "%{$search}%"));
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('email', "%{$search}%")
+                    ->orWhereLike('username', "%{$search}%")
+                    ->orWhereLike('user_id', "%{$search}%")
+                    ->orWhereHas('employee', fn ($eq) => $eq->whereLike('employee_code', "%{$search}%")->orWhereLike('employee_name', "%{$search}%"));
             });
         }
 
@@ -151,7 +152,7 @@ class UserController extends Controller
         unset($validated['employee_code']);
 
         if ($request->hasFile('profile_image')) {
-            $validated['profile_image'] = $request->file('profile_image')->store('profiles', 'public');
+            $validated['profile_image'] = MediaStorage::store($request->file('profile_image'), 'profiles');
         }
 
         $user = DB::transaction(function () use ($validated, $employee) {
@@ -269,7 +270,7 @@ class UserController extends Controller
         unset($validated['employee_code']);
 
         if ($request->hasFile('profile_image')) {
-            $validated['profile_image'] = $request->file('profile_image')->store('profiles', 'public');
+            $validated['profile_image'] = MediaStorage::store($request->file('profile_image'), 'profiles');
         }
 
         if ($request->filled('password')) {

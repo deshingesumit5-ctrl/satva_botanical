@@ -22,9 +22,9 @@ class RoleController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('role_name', 'like', "%{$search}%")
-                    ->orWhere('role_code', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
+                $q->whereLike('role_name', "%{$search}%")
+                    ->orWhereLike('role_code', "%{$search}%")
+                    ->orWhereLike('description', "%{$search}%");
             });
         }
 

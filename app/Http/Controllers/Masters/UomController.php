@@ -22,8 +22,8 @@ class UomController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('uom_name', 'like', "%{$search}%")
-                  ->orWhere('uom_code', 'like', "%{$search}%");
+                $q->whereLike('uom_name', "%{$search}%")
+                  ->orWhereLike('uom_code', "%{$search}%");
             });
         }
 

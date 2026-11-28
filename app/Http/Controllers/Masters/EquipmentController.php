@@ -18,9 +18,9 @@ class EquipmentController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('code', 'like', "%{$search}%")
-                  ->orWhere('category', 'like', "%{$search}%");
+                $q->whereLike('name', "%{$search}%")
+                  ->orWhereLike('code', "%{$search}%")
+                  ->orWhereLike('category', "%{$search}%");
             });
         }
 

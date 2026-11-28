@@ -36,9 +36,9 @@ class SalesOrderController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('so_number', 'like', "%{$search}%")
+                $q->whereLike('so_number', "%{$search}%")
                     ->orWhereHas('customer', function ($cq) use ($search) {
-                        $cq->where('name', 'like', "%{$search}%");
+                        $cq->whereLike('name', "%{$search}%");
                     });
             });
         }

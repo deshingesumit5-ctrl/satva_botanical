@@ -99,13 +99,13 @@ return new class extends Migration
             $cat = $mat->category_id ? ($categories[$mat->category_id] ?? null) : null;
             DB::table('materials')->where('id', $mat->id)->update([
                 'material_status'                   => $mat->status === 'Active' ? 'Finalized' : 'Inactive',
-                'shelf_life_applicable'             => $mat->shelf_life !== null ? 1 : 0,
+                'shelf_life_applicable'             => $mat->shelf_life !== null,
                 'shelf_life_days'                   => $mat->shelf_life,
-                'purchase_applicable'               => $cat ? (int) $cat->purchase_applicable : 1,
-                'production_consumption_applicable' => $cat ? (int) $cat->production_consumption_applicable : 1,
-                'production_output_applicable'      => $cat ? (int) $cat->production_output_applicable : 0,
-                'inventory_applicable'              => $cat ? (int) $cat->inventory_applicable : 1,
-                'sales_applicable'                  => $cat ? (int) $cat->sales_applicable : 0,
+                'purchase_applicable'               => $cat ? (bool) $cat->purchase_applicable : true,
+                'production_consumption_applicable' => $cat ? (bool) $cat->production_consumption_applicable : true,
+                'production_output_applicable'      => $cat ? (bool) $cat->production_output_applicable : false,
+                'inventory_applicable'              => $cat ? (bool) $cat->inventory_applicable : true,
+                'sales_applicable'                  => $cat ? (bool) $cat->sales_applicable : false,
                 'finalized_at'                      => $mat->status === 'Active' ? ($mat->created_at ?? now()) : null,
             ]);
         }
@@ -171,6 +171,10 @@ return new class extends Migration
         // Extend stock_lots & stock_ledger to store OPENING_STOCK references and QC statuses cleanly
         if (DB::getDriverName() === 'mysql') {
             DB::statement("ALTER TABLE stock_lots MODIFY qc_status VARCHAR(30) NOT NULL DEFAULT 'QC Approved'");
+        } elseif (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE stock_lots DROP CONSTRAINT IF EXISTS stock_lots_qc_status_check');
+            DB::statement('ALTER TABLE stock_lots ALTER COLUMN qc_status TYPE VARCHAR(30)');
+            DB::statement("ALTER TABLE stock_lots ALTER COLUMN qc_status SET DEFAULT 'QC Approved'");
         }
 
         Schema::table('stock_lots', function (Blueprint $table) {

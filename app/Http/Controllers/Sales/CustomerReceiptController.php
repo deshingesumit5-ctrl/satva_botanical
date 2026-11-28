@@ -27,10 +27,10 @@ class CustomerReceiptController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('receipt_number', 'like', "%{$search}%")
-                  ->orWhere('reference_number', 'like', "%{$search}%")
+                $q->whereLike('receipt_number', "%{$search}%")
+                  ->orWhereLike('reference_number', "%{$search}%")
                   ->orWhereHas('customer', function ($cq) use ($search) {
-                      $cq->where('name', 'like', "%{$search}%");
+                      $cq->whereLike('name', "%{$search}%");
                   });
             });
         }

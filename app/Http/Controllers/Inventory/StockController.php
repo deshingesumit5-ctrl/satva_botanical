@@ -35,14 +35,14 @@ class StockController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('lot_number', 'like', "%{$search}%")
+                $q->whereLike('lot_number', "%{$search}%")
                   ->orWhereHas('material', function ($mq) use ($search) {
-                      $mq->where('name', 'like', "%{$search}%")
-                         ->orWhere('material_code', 'like', "%{$search}%");
+                      $mq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('material_code', "%{$search}%");
                   })
                   ->orWhereHas('product', function ($pq) use ($search) {
-                      $pq->where('name', 'like', "%{$search}%")
-                         ->orWhere('product_code', 'like', "%{$search}%");
+                      $pq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('product_code', "%{$search}%");
                   });
             });
         }
@@ -63,9 +63,9 @@ class StockController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('transaction_number', 'like', "%{$search}%")
-                  ->orWhere('reference_no', 'like', "%{$search}%")
-                  ->orWhere('transaction_type', 'like', "%{$search}%");
+                $q->whereLike('transaction_number', "%{$search}%")
+                  ->orWhereLike('reference_no', "%{$search}%")
+                  ->orWhereLike('transaction_type', "%{$search}%");
             });
         }
 
@@ -98,10 +98,10 @@ class StockController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('lot_number', 'like', "%{$search}%")
-                  ->orWhere('qc_status', 'like', "%{$search}%")
+                $q->whereLike('lot_number', "%{$search}%")
+                  ->orWhereLike('qc_status', "%{$search}%")
                   ->orWhereHas('material', function ($mq) use ($search) {
-                      $mq->where('name', 'like', "%{$search}%");
+                      $mq->whereLike('name', "%{$search}%");
                   });
             });
         }

@@ -22,6 +22,7 @@ use App\Models\SupplierPayment;
 use App\Models\SystemSetting;
 use App\Services\AuditService;
 use App\Services\GstRegistrationManager;
+use App\Support\MediaStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
@@ -36,18 +37,18 @@ class SupplierController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('display_name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('contact_person', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('mobile', 'like', "%{$search}%")
-                    ->orWhere('pan', 'like', "%{$search}%")
-                    ->orWhere('state', 'like', "%{$search}%")
-                    ->orWhere('city', 'like', "%{$search}%")
-                    ->orWhere('gstin', 'like', "%{$search}%")
-                    ->orWhereHas('stateMaster', fn($sq) => $sq->where('state_name', 'like', "%{$search}%")->orWhere('gst_state_code', 'like', "%{$search}%"))
-                    ->orWhereHas('gstRegistrations', fn($gq) => $gq->where('gstin', 'like', "%{$search}%"));
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('display_name', "%{$search}%")
+                    ->orWhereLike('code', "%{$search}%")
+                    ->orWhereLike('contact_person', "%{$search}%")
+                    ->orWhereLike('email', "%{$search}%")
+                    ->orWhereLike('mobile', "%{$search}%")
+                    ->orWhereLike('pan', "%{$search}%")
+                    ->orWhereLike('state', "%{$search}%")
+                    ->orWhereLike('city', "%{$search}%")
+                    ->orWhereLike('gstin', "%{$search}%")
+                    ->orWhereHas('stateMaster', fn($sq) => $sq->whereLike('state_name', "%{$search}%")->orWhereLike('gst_state_code', "%{$search}%"))
+                    ->orWhereHas('gstRegistrations', fn($gq) => $gq->whereLike('gstin', "%{$search}%"));
             });
         }
 
@@ -64,7 +65,7 @@ class SupplierController extends Controller
         }
 
         if ($city = $request->input('city')) {
-            $query->where('city', 'like', "%{$city}%");
+            $query->whereLike('city', "%{$city}%");
         }
 
         if ($request->filled('gst_registered') && $request->input('gst_registered') !== '') {
@@ -243,7 +244,7 @@ class SupplierController extends Controller
 
         // Live Purchase History & Supplier Ledger Summary (derived from transaction tables)
         $purchaseOrders = PurchaseOrder::where('supplier_id', $supplier->id)->latest('po_date')->get();
-        $grns = $supplier->grns()->latest('grn_date')->get();
+        $grns = $supplier->grns()->latest('receipt_date')->get();
         $invoices = PurchaseInvoice::where('supplier_id', $supplier->id)->latest('invoice_date')->get();
         $payments = SupplierPayment::where('supplier_id', $supplier->id)->latest('payment_date')->get();
 
@@ -258,7 +259,7 @@ class SupplierController extends Controller
             'total_grn_qty' => (float) $totalGrnQty,
             'total_po_value' => (float) $purchaseOrders->sum('total_amount'),
             'total_invoice_val' => (float) $invoices->sum('total_amount'),
-            'last_purchase_date' => $purchaseOrders->first()?->po_date?->format('d-m-Y') ?? ($grns->first()?->grn_date?->format('d-m-Y') ?? '-'),
+            'last_purchase_date' => $purchaseOrders->first()?->po_date?->format('d-m-Y') ?? ($grns->first()?->receipt_date?->format('d-m-Y') ?? '-'),
         ];
 
         $totalInvoiced = (float) $invoices->sum('total_amount');
@@ -585,7 +586,7 @@ class SupplierController extends Controller
         ]);
 
         $file = $request->file('file');
-        $path = $file->store("suppliers/{$supplier->id}/documents", 'public');
+        $path = MediaStorage::store($file, "suppliers/{$supplier->id}/documents");
 
         $prevVersion = (int) SupplierDocument::where('supplier_id', $supplier->id)
             ->where('document_type', $validated['document_type'])
@@ -619,10 +620,10 @@ class SupplierController extends Controller
 
     public function downloadDocument(Supplier $supplier, SupplierDocument $document)
     {
-        if ($document->supplier_id !== $supplier->id || !Storage::disk('public')->exists($document->file_reference)) {
+        if ($document->supplier_id !== $supplier->id || !MediaStorage::exists($document->file_reference)) {
             abort(404);
         }
-        return Storage::disk('public')->download($document->file_reference, $document->document_name);
+        return MediaStorage::download($document->file_reference, $document->document_name);
     }
 
     public function checkDuplicates(Request $request)
@@ -631,7 +632,7 @@ class SupplierController extends Controller
         $warnings = [];
 
         if ($name = trim((string) $request->input('name'))) {
-            $matches = Supplier::where('name', 'like', "%{$name}%")
+            $matches = Supplier::whereLike('name', "%{$name}%")
                 ->when($ignoreId, fn($q) => $q->where('id', '!=', $ignoreId))
                 ->limit(5)->get(['id', 'code', 'name']);
             if ($matches->isNotEmpty()) {
@@ -1010,7 +1011,7 @@ class SupplierController extends Controller
         $paths = [];
         foreach ((array) $request->file('gst_registrations', []) as $idx => $files) {
             if (is_array($files) && !empty($files['certificate']) && $files['certificate']->isValid()) {
-                $paths[$idx] = $files['certificate']->store('suppliers/gst-certificates', 'public');
+                $paths[$idx] = MediaStorage::store($files['certificate'], 'suppliers/gst-certificates');
             }
         }
         return $paths;
@@ -1030,7 +1031,7 @@ class SupplierController extends Controller
             $file = $files['file'];
             $meta = is_array($docMeta[$idx] ?? null) ? $docMeta[$idx] : [];
             $type = $meta['document_type'] ?? 'Other Documents';
-            $path = $file->store("suppliers/{$supplier->id}/documents", 'public');
+            $path = MediaStorage::store($file, "suppliers/{$supplier->id}/documents");
             $prevVer = (int) SupplierDocument::where('supplier_id', $supplier->id)->where('document_type', $type)->max('version');
 
             SupplierDocument::create([

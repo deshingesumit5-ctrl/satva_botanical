@@ -55,7 +55,7 @@ class InventoryLocationMappingController extends Controller
             $query->where('inventory_location_balances.qc_status', $qc);
         }
         if ($lotNo = trim((string) $request->input('lot_number'))) {
-            $query->whereHas('stockLot', fn ($lq) => $lq->where('lot_number', 'like', "%{$lotNo}%"));
+            $query->whereHas('stockLot', fn ($lq) => $lq->whereLike('lot_number', "%{$lotNo}%"));
         }
         if ($avail = $request->input('availability')) {
             if ($avail === 'available') {

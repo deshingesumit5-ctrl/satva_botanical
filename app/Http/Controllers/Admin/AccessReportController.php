@@ -20,10 +20,10 @@ class AccessReportController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('username', 'like', "%{$search}%")
-                    ->orWhere('user_id', 'like', "%{$search}%")
-                    ->orWhereHas('employee', fn ($eq) => $eq->where('employee_code', 'like', "%{$search}%"));
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('username', "%{$search}%")
+                    ->orWhereLike('user_id', "%{$search}%")
+                    ->orWhereHas('employee', fn ($eq) => $eq->whereLike('employee_code', "%{$search}%"));
             });
         }
 

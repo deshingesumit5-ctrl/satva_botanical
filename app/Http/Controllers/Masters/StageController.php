@@ -20,9 +20,9 @@ class StageController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('stage_name', 'like', "%{$search}%")
-                    ->orWhere('stage_code', 'like', "%{$search}%")
-                    ->orWhere('category', 'like', "%{$search}%");
+                $q->whereLike('stage_name', "%{$search}%")
+                    ->orWhereLike('stage_code', "%{$search}%")
+                    ->orWhereLike('category', "%{$search}%");
             });
         }
 

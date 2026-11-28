@@ -38,9 +38,9 @@ class BatchCostController extends Controller
 
         if ($search = $request->input('search')) {
             $query->whereHas('batch', function ($bq) use ($search) {
-                $bq->where('batch_number', 'like', "%{$search}%")
+                $bq->whereLike('batch_number', "%{$search}%")
                    ->orWhereHas('product', function ($pq) use ($search) {
-                       $pq->where('name', 'like', "%{$search}%");
+                       $pq->whereLike('name', "%{$search}%");
                    });
             });
         }

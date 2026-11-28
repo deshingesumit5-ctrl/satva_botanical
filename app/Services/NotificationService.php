@@ -89,7 +89,7 @@ class NotificationService
                 ->orWhereNull('link')
                 ->orWhere('link', '');
             foreach ($allowedPrefixes as $prefix) {
-                $q->orWhere('link', 'like', "%{$prefix}%");
+                $q->orWhereLike('link', "%{$prefix}%");
             }
         });
 

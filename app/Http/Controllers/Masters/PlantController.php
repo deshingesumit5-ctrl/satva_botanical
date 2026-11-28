@@ -17,10 +17,10 @@ class PlantController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('code', 'like', "%{$search}%")
-                  ->orWhere('gstin', 'like', "%{$search}%")
-                  ->orWhereHas('stateMaster', fn ($sq) => $sq->where('state_name', 'like', "%{$search}%"));
+                $q->whereLike('name', "%{$search}%")
+                  ->orWhereLike('code', "%{$search}%")
+                  ->orWhereLike('gstin', "%{$search}%")
+                  ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%"));
             });
         }
 

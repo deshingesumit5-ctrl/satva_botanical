@@ -31,10 +31,10 @@ class MaterialController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('material_code', 'like', "%{$search}%")
-                  ->orWhere('grade', 'like', "%{$search}%")
-                  ->orWhere('hsn_code', 'like', "%{$search}%");
+                $q->whereLike('name', "%{$search}%")
+                  ->orWhereLike('material_code', "%{$search}%")
+                  ->orWhereLike('grade', "%{$search}%")
+                  ->orWhereLike('hsn_code', "%{$search}%");
             });
         }
 
@@ -403,8 +403,8 @@ class MaterialController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('lot_number', 'like', "%{$search}%")
-                  ->orWhereHas('initialStock.material', fn($mq) => $mq->where('name', 'like', "%{$search}%")->orWhere('material_code', 'like', "%{$search}%"));
+                $q->whereLike('lot_number', "%{$search}%")
+                  ->orWhereHas('initialStock.material', fn($mq) => $mq->whereLike('name', "%{$search}%")->orWhereLike('material_code', "%{$search}%"));
             });
         }
 
@@ -430,7 +430,7 @@ class MaterialController extends Controller
             $request->merge(['shelf_life_days' => $request->input('shelf_life')]);
         }
         if (!$request->has('shelf_life_applicable') && $request->filled('shelf_life_days')) {
-            $request->merge(['shelf_life_applicable' => 1]);
+            $request->merge(['shelf_life_applicable' => true]);
         }
 
         $this->resolveCategoryBackwardCompat($request, $existing);

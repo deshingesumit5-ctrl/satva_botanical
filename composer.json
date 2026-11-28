@@ -7,9 +7,12 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "ext-pdo_mysql": "*",
+        "ext-pdo_pgsql": "*",
         "barryvdh/laravel-dompdf": "^3.1",
         "laravel/framework": "^12.0",
-        "laravel/tinker": "^2.10.1"
+        "laravel/tinker": "^2.10.1",
+        "league/flysystem-aws-s3-v3": "^3.35"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
@@ -40,6 +43,10 @@
             "@php artisan migrate --force",
             "npm install",
             "npm run build"
+        ],
+        "start": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php -S 0.0.0.0:${PORT:-8080} -t public"
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",

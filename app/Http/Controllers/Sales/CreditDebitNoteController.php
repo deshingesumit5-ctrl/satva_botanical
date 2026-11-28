@@ -26,9 +26,9 @@ class CreditDebitNoteController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('note_number', 'like', "%{$search}%")
-                  ->orWhere('invoice_reference', 'like', "%{$search}%")
-                  ->orWhere('reason', 'like', "%{$search}%");
+                $q->whereLike('note_number', "%{$search}%")
+                  ->orWhereLike('invoice_reference', "%{$search}%")
+                  ->orWhereLike('reason', "%{$search}%");
             });
         }
 

@@ -97,22 +97,34 @@ class PermissionService
             return;
         }
 
+        $existingCodes = Permission::pluck('code')->flip()->all();
+        $now = now();
+        $toInsert = [];
+
         foreach (self::getItems() as $item) {
             foreach ($item['actions'] as $action) {
                 $code = "{$item['key']}.{$action}";
+                if (isset($existingCodes[$code])) {
+                    continue;
+                }
                 $actionLabel = self::getActions()[$action] ?? ucfirst($action);
                 $name = ($action === 'edit_gst_code') ? $actionLabel : ($actionLabel . ' ' . $item['label']);
 
-                Permission::firstOrCreate(
-                    ['code' => $code],
-                    [
-                        'module' => $item['module'],
-                        'screen' => $item['screen'],
-                        'action' => $action,
-                        'name' => $name,
-                    ]
-                );
+                $toInsert[] = [
+                    'code' => $code,
+                    'module' => $item['module'],
+                    'screen' => $item['screen'],
+                    'action' => $action,
+                    'name' => $name,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+                $existingCodes[$code] = true;
             }
+        }
+
+        if (!empty($toInsert)) {
+            Permission::insert($toInsert);
         }
     }
 

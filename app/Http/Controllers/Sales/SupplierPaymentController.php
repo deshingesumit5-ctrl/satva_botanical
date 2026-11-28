@@ -27,10 +27,10 @@ class SupplierPaymentController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('payment_number', 'like', "%{$search}%")
-                    ->orWhere('reference_number', 'like', "%{$search}%")
+                $q->whereLike('payment_number', "%{$search}%")
+                    ->orWhereLike('reference_number', "%{$search}%")
                     ->orWhereHas('supplier', function ($sq) use ($search) {
-                        $sq->where('name', 'like', "%{$search}%");
+                        $sq->whereLike('name', "%{$search}%");
                     });
             });
         }

@@ -99,7 +99,7 @@
                     $company = \App\Models\CompanySetting::first();
                 @endphp
                 @if($company && $company->logo)
-                    <img src="{{ Storage::url($company->logo) }}" alt="Sattva" height="36" class="rounded">
+                    <img src="{{ \App\Support\MediaStorage::url($company->logo) }}" alt="Sattva" height="36" class="rounded">
                 @else
                     <div class="brand-logo-badge">
                         <img src="{{ asset('images/sattva-logo.png') }}" alt="Sattva Botanicals">
@@ -495,7 +495,7 @@
                             <a href="#" class="header-icon-btn" data-bs-toggle="dropdown" aria-expanded="false"
                                 title="{{ $authUser->name }}">
                                 @if($authUser->profile_image)
-                                    <img src="{{ Storage::url($authUser->profile_image) }}" alt="Avatar">
+                                    <img src="{{ \App\Support\MediaStorage::url($authUser->profile_image) }}" alt="Avatar">
                                 @else
                                     <i class="bi bi-person-circle"></i>
                                 @endif

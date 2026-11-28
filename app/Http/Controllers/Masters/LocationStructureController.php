@@ -22,9 +22,9 @@ class LocationStructureController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('configuration_code', 'like', "%{$search}%")
-                    ->orWhere('configuration_name', 'like', "%{$search}%")
-                    ->orWhereHas('warehouse', fn ($wq) => $wq->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"));
+                $q->whereLike('configuration_code', "%{$search}%")
+                    ->orWhereLike('configuration_name', "%{$search}%")
+                    ->orWhereHas('warehouse', fn ($wq) => $wq->whereLike('name', "%{$search}%")->orWhereLike('code', "%{$search}%"));
             });
         }
 

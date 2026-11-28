@@ -55,16 +55,16 @@ class QcController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('qc_request_number', 'like', "%{$search}%")
-                    ->orWhere('stage_name', 'like', "%{$search}%")
+                $q->whereLike('qc_request_number', "%{$search}%")
+                    ->orWhereLike('stage_name', "%{$search}%")
                     ->orWhereHas('batch', function ($bq) use ($search) {
-                        $bq->where('batch_number', 'like', "%{$search}%")
+                        $bq->whereLike('batch_number', "%{$search}%")
                             ->orWhereHas('product', function ($pq) use ($search) {
-                                $pq->where('name', 'like', "%{$search}%");
+                                $pq->whereLike('name', "%{$search}%");
                             });
                     })
                     ->orWhereHas('product', function ($pq) use ($search) {
-                        $pq->where('name', 'like', "%{$search}%");
+                        $pq->whereLike('name', "%{$search}%");
                     });
             });
         }
@@ -215,15 +215,15 @@ class QcController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('qc_request_number', 'like', "%{$search}%")
-                    ->orWhere('stage_name', 'like', "%{$search}%")
-                    ->orWhere('decision_remarks', 'like', "%{$search}%")
-                    ->orWhere('rework_instructions', 'like', "%{$search}%")
+                $q->whereLike('qc_request_number', "%{$search}%")
+                    ->orWhereLike('stage_name', "%{$search}%")
+                    ->orWhereLike('decision_remarks', "%{$search}%")
+                    ->orWhereLike('rework_instructions', "%{$search}%")
                     ->orWhereHas('batch', function ($bq) use ($search) {
-                        $bq->where('batch_number', 'like', "%{$search}%")
-                            ->orWhereHas('product', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+                        $bq->whereLike('batch_number', "%{$search}%")
+                            ->orWhereHas('product', fn ($pq) => $pq->whereLike('name', "%{$search}%"));
                     })
-                    ->orWhereHas('product', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+                    ->orWhereHas('product', fn ($pq) => $pq->whereLike('name', "%{$search}%"));
             });
         }
 

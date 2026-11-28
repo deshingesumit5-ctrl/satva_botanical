@@ -32,8 +32,8 @@ class PurchaseRequisitionController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('pr_number', 'like', "%{$search}%")
-                    ->orWhere('reason', 'like', "%{$search}%");
+                $q->whereLike('pr_number', "%{$search}%")
+                    ->orWhereLike('reason', "%{$search}%");
             });
         }
 

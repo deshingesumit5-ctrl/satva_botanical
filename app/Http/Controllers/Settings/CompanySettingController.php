@@ -7,6 +7,7 @@ use App\Models\CompanySetting;
 use App\Models\StateMaster;
 use App\Services\AuditService;
 use App\Services\GstRegistrationManager;
+use App\Support\MediaStorage;
 use App\Services\GstinValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -95,7 +96,7 @@ class CompanySettingController extends Controller
         $validated = array_filter($validated, fn($v, $k) => !in_array($k, ['default_currency', 'date_format', 'financial_year_start']) || $v !== null, ARRAY_FILTER_USE_BOTH);
 
         if ($request->hasFile('logo')) {
-            $validated['logo'] = $request->file('logo')->store('company', 'public');
+            $validated['logo'] = MediaStorage::store($request->file('logo'), 'company');
         }
 
         DB::transaction(function () use ($company, $validated, $regRows, $gstRegistered, $legacyGstin) {

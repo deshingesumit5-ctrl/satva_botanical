@@ -654,7 +654,7 @@ class StorageLocationController extends Controller
             ->where('warehouse_id', $warehouse->id)
             ->where('status', 'Active')
             ->where(fn ($q) => $q->whereNull('location_type_id')->orWhereHas('locationType', fn ($lt) => $lt->where('can_have_children', true)))
-            ->when($search, fn ($q) => $q->where(fn ($sq) => $sq->where('location_code', 'like', "%{$search}%")->orWhere('name', 'like', "%{$search}%")))
+            ->when($search, fn ($q) => $q->where(fn ($sq) => $sq->whereLike('location_code', "%{$search}%")->orWhereLike('name', "%{$search}%")))
             ->orderBy('location_code')
             ->limit(150)
             ->get(['id', 'location_code', 'name', 'location_type_id'])
@@ -670,9 +670,9 @@ class StorageLocationController extends Controller
     {
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('location_code', 'like', "%{$search}%")
-                    ->orWhere('hierarchy_path', 'like', "%{$search}%");
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('location_code', "%{$search}%")
+                    ->orWhereLike('hierarchy_path', "%{$search}%");
             });
         }
 
@@ -687,7 +687,7 @@ class StorageLocationController extends Controller
         if ($parentId = $request->input('parent_location_id')) {
             $query->where('parent_location_id', $parentId);
         } elseif ($parentCode = trim((string) $request->input('parent_code'))) {
-            $query->whereHas('parent', fn ($pq) => $pq->where('location_code', 'like', "%{$parentCode}%"));
+            $query->whereHas('parent', fn ($pq) => $pq->whereLike('location_code', "%{$parentCode}%"));
         }
 
         if ($status = $request->input('status')) {

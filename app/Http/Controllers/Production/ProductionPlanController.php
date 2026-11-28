@@ -29,9 +29,9 @@ class ProductionPlanController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('plan_number', 'like', "%{$search}%")
+                $q->whereLike('plan_number', "%{$search}%")
                     ->orWhereHas('product', function ($pq) use ($search) {
-                        $pq->where('name', 'like', "%{$search}%");
+                        $pq->whereLike('name', "%{$search}%");
                     });
             });
         }

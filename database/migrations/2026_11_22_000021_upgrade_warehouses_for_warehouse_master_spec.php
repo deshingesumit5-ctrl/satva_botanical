@@ -50,7 +50,14 @@ return new class extends Migration {
         }
 
         // Replace hardcoded ENUM on warehouses.type with flexible VARCHAR(100)
-        DB::statement("ALTER TABLE warehouses MODIFY COLUMN type VARCHAR(100) NULL DEFAULT 'General'");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE warehouses MODIFY COLUMN type VARCHAR(100) NULL DEFAULT 'General'");
+        } elseif (DB::getDriverName() === 'pgsql') {
+            DB::statement('ALTER TABLE warehouses DROP CONSTRAINT IF EXISTS warehouses_type_check');
+            DB::statement('ALTER TABLE warehouses ALTER COLUMN type TYPE VARCHAR(100)');
+            DB::statement('ALTER TABLE warehouses ALTER COLUMN type DROP NOT NULL');
+            DB::statement("ALTER TABLE warehouses ALTER COLUMN type SET DEFAULT 'General'");
+        }
 
         Schema::table('warehouses', function (Blueprint $table) {
             if (!Schema::hasColumn('warehouses', 'warehouse_type_id')) {

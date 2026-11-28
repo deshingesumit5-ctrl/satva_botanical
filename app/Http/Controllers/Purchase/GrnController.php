@@ -38,11 +38,11 @@ class GrnController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('grn_number', 'like', "%{$search}%")
-                  ->orWhere('invoice_number', 'like', "%{$search}%")
-                  ->orWhere('remarks', 'like', "%{$search}%")
+                $q->whereLike('grn_number', "%{$search}%")
+                  ->orWhereLike('invoice_number', "%{$search}%")
+                  ->orWhereLike('remarks', "%{$search}%")
                   ->orWhereHas('supplier', function ($sq) use ($search) {
-                      $sq->where('name', 'like', "%{$search}%");
+                      $sq->whereLike('name', "%{$search}%");
                   });
             });
         }

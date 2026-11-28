@@ -16,10 +16,10 @@ class QcTestController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('test_name', 'like', "%{$search}%")
-                    ->orWhere('test_code', 'like', "%{$search}%")
-                    ->orWhere('test_category', 'like', "%{$search}%")
-                    ->orWhere('test_method', 'like', "%{$search}%");
+                $q->whereLike('test_name', "%{$search}%")
+                    ->orWhereLike('test_code', "%{$search}%")
+                    ->orWhereLike('test_category', "%{$search}%")
+                    ->orWhereLike('test_method', "%{$search}%");
             });
         }
 

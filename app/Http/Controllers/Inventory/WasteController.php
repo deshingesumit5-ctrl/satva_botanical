@@ -20,10 +20,10 @@ class WasteController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('waste_type', 'like', "%{$search}%")
-                    ->orWhere('item_name', 'like', "%{$search}%")
+                $q->whereLike('waste_type', "%{$search}%")
+                    ->orWhereLike('item_name', "%{$search}%")
                     ->orWhereHas('batch', function ($bq) use ($search) {
-                        $bq->where('batch_number', 'like', "%{$search}%");
+                        $bq->whereLike('batch_number', "%{$search}%");
                     });
             });
         }

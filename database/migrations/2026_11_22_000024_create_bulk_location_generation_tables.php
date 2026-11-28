@@ -59,11 +59,18 @@ return new class extends Migration {
         }
 
         // Drop legacy global unique index on location_code and widen column
-        $indexes = collect(DB::select('SHOW INDEX FROM storage_locations'))->pluck('Key_name')->unique()->all();
-        if (in_array('storage_locations_location_code_unique', $indexes, true)) {
-            DB::statement('ALTER TABLE storage_locations DROP INDEX storage_locations_location_code_unique');
+        $driver = DB::getDriverName();
+        if ($driver === 'mysql' || $driver === 'mariadb') {
+            $indexes = collect(DB::select('SHOW INDEX FROM storage_locations'))->pluck('Key_name')->unique()->all();
+            if (in_array('storage_locations_location_code_unique', $indexes, true)) {
+                DB::statement('ALTER TABLE storage_locations DROP INDEX storage_locations_location_code_unique');
+            }
+            DB::statement('ALTER TABLE storage_locations MODIFY COLUMN location_code VARCHAR(150) NOT NULL');
+        } elseif ($driver === 'pgsql') {
+            DB::statement('ALTER TABLE storage_locations DROP CONSTRAINT IF EXISTS storage_locations_location_code_unique');
+            DB::statement('DROP INDEX IF EXISTS storage_locations_location_code_unique');
+            DB::statement('ALTER TABLE storage_locations ALTER COLUMN location_code TYPE VARCHAR(150)');
         }
-        DB::statement('ALTER TABLE storage_locations MODIFY COLUMN location_code VARCHAR(150) NOT NULL');
 
         Schema::table('storage_locations', function (Blueprint $table) {
             if (!Schema::hasColumn('storage_locations', 'location_type_id')) {
@@ -116,7 +123,13 @@ return new class extends Migration {
             }
         });
 
-        $updatedIndexes = collect(DB::select('SHOW INDEX FROM storage_locations'))->pluck('Key_name')->unique()->all();
+        if ($driver === 'mysql' || $driver === 'mariadb') {
+            $updatedIndexes = collect(DB::select('SHOW INDEX FROM storage_locations'))->pluck('Key_name')->unique()->all();
+        } elseif ($driver === 'pgsql') {
+            $updatedIndexes = collect(DB::select("SELECT indexname FROM pg_indexes WHERE tablename = 'storage_locations'"))->pluck('indexname')->unique()->all();
+        } else {
+            $updatedIndexes = [];
+        }
         Schema::table('storage_locations', function (Blueprint $table) use ($updatedIndexes) {
             if (!in_array('storage_loc_wh_code_unique', $updatedIndexes, true)) {
                 $table->unique(['warehouse_id', 'location_code'], 'storage_loc_wh_code_unique');
@@ -133,7 +146,13 @@ return new class extends Migration {
         });
 
         // Self-FK for parent_location_id
-        $fks = collect(DB::select("SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'storage_locations' AND COLUMN_NAME = 'parent_location_id' AND REFERENCED_TABLE_NAME IS NOT NULL"))->pluck('CONSTRAINT_NAME')->all();
+        if ($driver === 'mysql' || $driver === 'mariadb') {
+            $fks = collect(DB::select("SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'storage_locations' AND COLUMN_NAME = 'parent_location_id' AND REFERENCED_TABLE_NAME IS NOT NULL"))->pluck('CONSTRAINT_NAME')->all();
+        } elseif ($driver === 'pgsql') {
+            $fks = collect(DB::select("SELECT constraint_name FROM information_schema.table_constraints WHERE table_name = 'storage_locations' AND constraint_type = 'FOREIGN KEY' AND constraint_name = 'storage_loc_parent_fk'"))->pluck('constraint_name')->all();
+        } else {
+            $fks = [];
+        }
         if (empty($fks)) {
             Schema::table('storage_locations', function (Blueprint $table) {
                 $table->foreign('parent_location_id', 'storage_loc_parent_fk')

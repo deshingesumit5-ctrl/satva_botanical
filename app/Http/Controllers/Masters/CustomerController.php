@@ -20,15 +20,15 @@ class CustomerController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('code', 'like', "%{$search}%")
-                  ->orWhere('contact_person', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('mobile', 'like', "%{$search}%")
-                  ->orWhere('state', 'like', "%{$search}%")
-                  ->orWhere('gstin', 'like', "%{$search}%")
-                  ->orWhereHas('stateMaster', fn ($sq) => $sq->where('state_name', 'like', "%{$search}%")->orWhere('gst_state_code', 'like', "%{$search}%"))
-                  ->orWhereHas('gstRegistrations', fn ($gq) => $gq->where('gstin', 'like', "%{$search}%"));
+                $q->whereLike('name', "%{$search}%")
+                  ->orWhereLike('code', "%{$search}%")
+                  ->orWhereLike('contact_person', "%{$search}%")
+                  ->orWhereLike('email', "%{$search}%")
+                  ->orWhereLike('mobile', "%{$search}%")
+                  ->orWhereLike('state', "%{$search}%")
+                  ->orWhereLike('gstin', "%{$search}%")
+                  ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%")->orWhereLike('gst_state_code', "%{$search}%"))
+                  ->orWhereHas('gstRegistrations', fn ($gq) => $gq->whereLike('gstin', "%{$search}%"));
             });
         }
 

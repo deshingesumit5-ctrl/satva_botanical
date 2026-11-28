@@ -288,8 +288,8 @@ class StateMasterController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('state_name', 'like', "%{$search}%")
-                  ->orWhere('gst_state_code', 'like', "%{$search}%");
+                $q->whereLike('state_name', "%{$search}%")
+                  ->orWhereLike('gst_state_code', "%{$search}%");
             });
         }
 

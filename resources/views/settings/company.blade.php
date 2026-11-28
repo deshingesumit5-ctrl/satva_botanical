@@ -129,7 +129,7 @@
                     <label class="form-label">Company Logo (For BMR & Invoices)</label>
                     <input type="file" name="logo" class="form-control">
                     @if(!empty($company->logo))
-                        <div class="mt-2"><img src="{{ asset('storage/'.$company->logo) }}" height="50" class="rounded border p-1"></div>
+                        <div class="mt-2"><img src="{{ \App\Support\MediaStorage::url($company->logo) }}" height="50" class="rounded border p-1"></div>
                     @endif
                 </div>
 

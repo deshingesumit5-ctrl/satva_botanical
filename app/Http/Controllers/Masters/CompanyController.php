@@ -7,6 +7,7 @@ use App\Models\CompanySetting;
 use App\Models\StateMaster;
 use App\Services\AuditService;
 use App\Services\GstRegistrationManager;
+use App\Support\MediaStorage;
 use App\Services\GstinValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,10 +23,10 @@ class CompanyController extends Controller
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->where('company_name', 'like', "%{$search}%")
-                    ->orWhere('company_code', 'like', "%{$search}%")
-                    ->orWhere('gstin', 'like', "%{$search}%")
-                    ->orWhere('city', 'like', "%{$search}%");
+                $q->whereLike('company_name', "%{$search}%")
+                    ->orWhereLike('company_code', "%{$search}%")
+                    ->orWhereLike('gstin', "%{$search}%")
+                    ->orWhereLike('city', "%{$search}%");
             });
         }
 
@@ -62,7 +63,7 @@ class CompanyController extends Controller
         unset($validated['gst_registrations'], $validated['phone']);
 
         if ($request->hasFile('logo')) {
-            $validated['logo'] = $request->file('logo')->store('company', 'public');
+            $validated['logo'] = MediaStorage::store($request->file('logo'), 'company');
         }
 
         $company = DB::transaction(function () use ($validated, $regRows, $gstRegistered, $legacyGstin) {
@@ -105,7 +106,7 @@ class CompanyController extends Controller
         unset($validated['gst_registrations'], $validated['phone']);
 
         if ($request->hasFile('logo')) {
-            $validated['logo'] = $request->file('logo')->store('company', 'public');
+            $validated['logo'] = MediaStorage::store($request->file('logo'), 'company');
         }
 
         DB::transaction(function () use ($company, $validated, $regRows, $gstRegistered, $legacyGstin) {

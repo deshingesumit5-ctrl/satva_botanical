@@ -34,11 +34,11 @@ class DispatchController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('dispatch_number', 'like', "%{$search}%")
-                  ->orWhere('transport_details', 'like', "%{$search}%")
-                  ->orWhere('vehicle_number', 'like', "%{$search}%")
+                $q->whereLike('dispatch_number', "%{$search}%")
+                  ->orWhereLike('transport_details', "%{$search}%")
+                  ->orWhereLike('vehicle_number', "%{$search}%")
                   ->orWhereHas('customer', function ($cq) use ($search) {
-                      $cq->where('name', 'like', "%{$search}%");
+                      $cq->whereLike('name', "%{$search}%");
                   });
             });
         }

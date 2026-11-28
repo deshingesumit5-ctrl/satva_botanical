@@ -33,10 +33,10 @@ class PurchaseInvoiceController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('internal_invoice_number', 'like', "%{$search}%")
-                  ->orWhere('supplier_invoice_number', 'like', "%{$search}%")
+                $q->whereLike('internal_invoice_number', "%{$search}%")
+                  ->orWhereLike('supplier_invoice_number', "%{$search}%")
                   ->orWhereHas('supplier', function ($sq) use ($search) {
-                      $sq->where('name', 'like', "%{$search}%");
+                      $sq->whereLike('name', "%{$search}%");
                   });
             });
         }

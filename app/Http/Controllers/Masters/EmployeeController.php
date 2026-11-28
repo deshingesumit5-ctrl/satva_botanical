@@ -23,11 +23,11 @@ class EmployeeController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('employee_code', 'like', "%{$search}%")
-                    ->orWhere('employee_name', 'like', "%{$search}%")
-                    ->orWhere('designation', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('mobile', 'like', "%{$search}%");
+                $q->whereLike('employee_code', "%{$search}%")
+                    ->orWhereLike('employee_name', "%{$search}%")
+                    ->orWhereLike('designation', "%{$search}%")
+                    ->orWhereLike('email', "%{$search}%")
+                    ->orWhereLike('mobile', "%{$search}%");
             });
         }
 

@@ -30,9 +30,9 @@ class RecoveryController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('recovery_lot_number', 'like', "%{$search}%")
+                $q->whereLike('recovery_lot_number', "%{$search}%")
                   ->orWhereHas('sourceBatch', function ($bq) use ($search) {
-                      $bq->where('batch_number', 'like', "%{$search}%");
+                      $bq->whereLike('batch_number', "%{$search}%");
                   });
             });
         }

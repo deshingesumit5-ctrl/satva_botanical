@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Masters;
 use App\Http\Controllers\Controller;
 use App\Models\ProductCategory;
 use App\Services\AuditService;
+use App\Support\MediaStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -16,8 +17,8 @@ class ProductCategoryController extends Controller
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%");
+                $q->whereLike('name', "%{$search}%")
+                    ->orWhereLike('code', "%{$search}%");
             });
         }
 
@@ -46,7 +47,7 @@ class ProductCategoryController extends Controller
         }
 
         if ($request->hasFile('thumbnail')) {
-            $validated['thumbnail'] = $request->file('thumbnail')->store('categories', 'public');
+            $validated['thumbnail'] = MediaStorage::store($request->file('thumbnail'), 'categories');
         }
 
         $category = ProductCategory::create($validated);
@@ -77,7 +78,7 @@ class ProductCategoryController extends Controller
         ]);
 
         if ($request->hasFile('thumbnail')) {
-            $validated['thumbnail'] = $request->file('thumbnail')->store('categories', 'public');
+            $validated['thumbnail'] = MediaStorage::store($request->file('thumbnail'), 'categories');
         }
 
         $old = $category->toArray();

@@ -117,6 +117,29 @@ class ForeignKeyUsageService
             ], $rows);
         }
 
+        if ($driver === 'pgsql') {
+            $rows = DB::select(
+                "SELECT kcu.table_name AS ref_table, kcu.column_name AS ref_column
+                 FROM information_schema.table_constraints AS tc
+                 JOIN information_schema.key_column_usage AS kcu
+                   ON tc.constraint_name = kcu.constraint_name
+                   AND tc.table_schema = kcu.table_schema
+                 JOIN information_schema.constraint_column_usage AS ccu
+                   ON ccu.constraint_name = tc.constraint_name
+                   AND ccu.table_schema = tc.table_schema
+                 WHERE tc.constraint_type = 'FOREIGN KEY'
+                   AND tc.table_schema = current_schema()
+                   AND ccu.table_name = ?
+                   AND ccu.column_name = ?",
+                [$tableName, $referencedColumn]
+            );
+
+            return array_map(fn($r) => [
+                'table'  => $r->ref_table,
+                'column' => $r->ref_column,
+            ], $rows);
+        }
+
         if ($driver === 'sqlite') {
             $results = [];
             $tables = DB::select("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");

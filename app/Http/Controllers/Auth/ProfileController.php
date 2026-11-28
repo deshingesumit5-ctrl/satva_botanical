@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Plant;
 use App\Models\Department;
 use App\Services\AuditService;
+use App\Support\MediaStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -39,7 +40,7 @@ class ProfileController extends Controller
         $user->mobile = $request->mobile;
 
         if ($request->hasFile('profile_image')) {
-            $path = $request->file('profile_image')->store('profiles', 'public');
+            $path = MediaStorage::store($request->file('profile_image'), 'profiles');
             $user->profile_image = $path;
         }
 
