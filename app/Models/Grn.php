@@ -60,11 +60,45 @@ class Grn extends Model
 
     public function getVehicleNumberAttribute()
     {
-        return $this->attributes['vehicle_number'] ?? null;
+        if (!empty($this->attributes['vehicle_number'])) {
+            return $this->attributes['vehicle_number'];
+        }
+
+        $remarks = (string) ($this->attributes['remarks'] ?? '');
+        if (preg_match('/(?:^|\|\s*)Vehicle:\s*([^|]+)/i', $remarks, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return null;
     }
 
     public function getGatePassNumberAttribute()
     {
-        return $this->attributes['gate_pass_number'] ?? null;
+        if (!empty($this->attributes['gate_pass_number'])) {
+            return $this->attributes['gate_pass_number'];
+        }
+
+        $remarks = (string) ($this->attributes['remarks'] ?? '');
+        if (preg_match('/(?:^|\|\s*)Gate Pass:\s*([^|]+)/i', $remarks, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return null;
+    }
+
+    public function getCleanRemarksAttribute(): ?string
+    {
+        $remarks = (string) ($this->attributes['remarks'] ?? '');
+        if ($remarks === '') {
+            return null;
+        }
+
+        $parts = array_filter(array_map('trim', explode('|', $remarks)), function ($part) {
+            return $part !== ''
+                && !preg_match('/^Vehicle:\s*/i', $part)
+                && !preg_match('/^Gate Pass:\s*/i', $part);
+        });
+
+        return $parts ? implode(' | ', $parts) : null;
     }
 }

@@ -53,7 +53,7 @@
                     <tr>
                         <td>{{ $grns->firstItem() + $idx }}</td>
                         <td class="fw-bold text-success">{{ $grn->grn_number }}</td>
-                        <td>{{ $grn->created_at->format('d-m-Y') }}</td>
+                        <td>{{ $grn->receipt_date ? $grn->receipt_date->format('d-m-Y') : $grn->created_at->format('d-m-Y') }}</td>
                         <td class="fw-semibold text-dark">{{ $grn->supplier->name ?? '-' }}</td>
                         <td>
                             @if($grn->purchaseOrder)
@@ -66,7 +66,10 @@
                         <td><code>{{ $grn->vehicle_number ?? '-' }}</code></td>
                         <td><span class="badge-status badge-status-{{ strtolower($grn->status) }}">{{ $grn->status }}</span></td>
                         <td class="text-end">
-                            <a href="{{ route('purchase.grn.show', $grn) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View GRN"><i class="bi bi-eye"></i></a>
+                            <a href="{{ route('purchase.grn.show', $grn) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View GRN"><i class="bi bi-eye"></i></a>
+                            @if($grn->status !== 'Cancelled')
+                                <a href="{{ route('purchase.grn.edit', $grn) }}" class="btn btn-sm btn-icon btn-outline-primary" title="Edit GRN"><i class="bi bi-pencil"></i></a>
+                            @endif
                         </td>
                     </tr>
                     @empty

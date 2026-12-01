@@ -72,6 +72,7 @@ class StockTransferController extends Controller
         // Support both flat single-lot transfer and multi-row items[] UI form
         if ($request->has('items') && is_array($request->input('items'))) {
             $validator = Validator::make($request->all(), [
+                'from_warehouse_id'        => 'required|exists:warehouses,id',
                 'to_warehouse_id'          => 'required|exists:warehouses,id',
                 'remarks'                  => 'nullable|string|max:255',
                 'reason'                   => 'nullable|string|max:255',
@@ -82,11 +83,34 @@ class StockTransferController extends Controller
             ]);
             $validator->after(function ($v) use ($request) {
                 $eligibility = app(\App\Services\EligibilityService::class);
+                $fromWhId = (int) $request->input('from_warehouse_id');
+                $toWhId = (int) $request->input('to_warehouse_id');
+                $toWh = $toWhId ? Warehouse::find($toWhId) : null;
+
                 foreach ((array) $request->input('items', []) as $idx => $row) {
                     if (empty($row['stock_lot_id'])) continue;
-                    $lot = StockLot::with(['material.category'])->find($row['stock_lot_id']);
-                    if ($lot?->material && !$eligibility->isInventoryItem($lot->material)) {
+                    $lot = StockLot::with(['material.category', 'material.baseUom', 'product.baseUom'])->find($row['stock_lot_id']);
+                    if (!$lot) continue;
+
+                    if ($fromWhId && (int) $lot->warehouse_id !== $fromWhId) {
+                        $v->errors()->add("items.{$idx}.stock_lot_id", "Selected lot {$lot->lot_number} does not belong to the selected Source Warehouse.");
+                    }
+                    if ($lot->material && !$eligibility->isInventoryItem($lot->material)) {
                         $v->errors()->add("items.{$idx}.stock_lot_id", "Material '{$lot->material->name}' is not Inventory Applicable.");
+                    }
+                    if (isset($row['quantity']) && is_numeric($row['quantity']) && (float) $row['quantity'] > (float) $lot->available_qty) {
+                        $v->errors()->add("items.{$idx}.quantity", "Cannot transfer {$row['quantity']}. Only {$lot->available_qty} available in lot {$lot->lot_number}.");
+                    }
+                    $uomId = $lot->material?->base_uom_id ?? $lot->product?->base_uom_id;
+                    if ($uomId && isset($row['quantity'])) {
+                        UomDecimalPrecision::check(
+                            $row['quantity'],
+                            $uomId,
+                            fn ($msg) => $v->errors()->add("items.{$idx}.quantity", $msg)
+                        );
+                    }
+                    if ($toWh && $toWh->supportsDetailedLocationTracking() && empty($row['to_location_id'])) {
+                        $v->errors()->add("items.{$idx}.to_location_id", "Destination Storage Location is mandatory for Warehouse '{$toWh->name}'.");
                     }
                 }
             });

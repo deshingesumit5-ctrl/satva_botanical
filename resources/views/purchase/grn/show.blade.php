@@ -11,6 +11,9 @@
             <p class="page-subtitle">Supplier: {{ $grn->supplier->name ?? 'None' }} | Inward Date: {{ $grn->created_at->format('d-m-Y H:i') }}</p>
         </div>
         <div class="d-flex gap-2">
+            @if($grn->status !== 'Cancelled')
+                <a href="{{ route('purchase.grn.edit', $grn) }}" class="btn btn-outline-primary"><i class="bi bi-pencil me-1"></i> Edit GRN</a>
+            @endif
             @if($grn->purchaseOrder)
                 <a href="{{ route('purchase.orders.show', $grn->purchaseOrder) }}" class="btn btn-outline-info"><i class="bi bi-link me-1"></i> View PO</a>
             @endif

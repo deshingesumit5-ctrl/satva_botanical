@@ -191,6 +191,380 @@ class StockService
     }
 
     /**
+     * Locate the StockLot linked to a GRN line item (supporting seeded rows without grn_item_id).
+     */
+    public function findGrnItemStockLot(\App\Models\GrnItem $grnItem): ?StockLot
+    {
+        $lot = StockLot::where('grn_item_id', $grnItem->id)->first();
+        if ($lot) {
+            return $lot;
+        }
+
+        return StockLot::where('lot_number', $grnItem->lot_number)
+            ->where('material_id', $grnItem->material_id)
+            ->where(function ($q) use ($grnItem) {
+                $q->where('grn_id', $grnItem->grn_id)
+                    ->orWhereNull('grn_id');
+            })
+            ->where(function ($q) {
+                $q->whereNull('source_type')
+                    ->orWhere('source_type', 'PURCHASE_GRN');
+            })
+            ->orderByRaw('CASE WHEN grn_id IS NOT NULL THEN 0 ELSE 1 END')
+            ->first();
+    }
+
+    /**
+     * Determine whether a stock lot already has downstream consumption, reservation, transfer, adjustment, or dispatch.
+     */
+    public function hasLotDownstreamActivity(StockLot $lot): bool
+    {
+        if ((float) $lot->consumed_qty > 0 || (float) $lot->reserved_qty > 0 || (float) $lot->returned_qty > 0) {
+            return true;
+        }
+
+        if (
+            \App\Models\StockTransfer::where('stock_lot_id', $lot->id)->exists()
+            || \App\Models\StockAdjustment::where('stock_lot_id', $lot->id)->exists()
+            || InventoryReservation::where('stock_lot_id', $lot->id)->exists()
+            || DB::table('batch_material_allocations')->where('stock_lot_id', $lot->id)->exists()
+            || DB::table('batch_material_consumptions')->where('stock_lot_id', $lot->id)->exists()
+            || DB::table('dispatch_items')->where('stock_lot_id', $lot->id)->exists()
+        ) {
+            return true;
+        }
+
+        if (
+            in_array($lot->qc_status, ['QC Approved', 'Released'], true)
+            && abs((float) $lot->available_qty - (float) $lot->received_qty) > 0.0001
+        ) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Synchronize an existing GRN item's StockLot, Location Balance, InventoryTransaction, and immutable StockLedger.
+     */
+    public function syncGrnItemStock(StockLot $stockLot, array $changes, string $grnNumber, int $grnId, ?int $userId = null): StockLot
+    {
+        return DB::transaction(function () use ($stockLot, $changes, $grnNumber, $grnId, $userId) {
+            $lot = StockLot::where('id', $stockLot->id)->lockForUpdate()->firstOrFail();
+            $lot->loadMissing('material', 'product');
+
+            $actorId = $userId ?? Auth::id();
+            $newWhId = (int) $changes['warehouse_id'];
+            $newQty = (float) $changes['new_received_qty'];
+            $oldQty = (float) $changes['old_received_qty'];
+            if ($newQty <= 0) {
+                throw new RuntimeException('Received quantity must be greater than zero.');
+            }
+
+            $oldWhId = (int) $lot->warehouse_id;
+            $oldLocId = $lot->storage_location_id ? (int) $lot->storage_location_id : null;
+            $oldLocKey = (int) ($oldLocId ?? 0);
+
+            $validatedLocation = $this->validateWarehouseAndLocation(
+                $newWhId,
+                isset($changes['storage_location_id']) && $changes['storage_location_id'] !== '' ? (int) $changes['storage_location_id'] : null,
+                null
+            );
+            $effectiveNewLocId = $validatedLocation?->id;
+
+            $whChanged = $oldWhId !== $newWhId;
+            $locChanged = $oldLocKey !== (int) ($effectiveNewLocId ?? 0);
+
+            $uomId = $lot->material?->base_uom_id ?? $lot->product?->base_uom_id;
+
+            $applyMetadata = function (StockLot $target) use ($changes) {
+                if (array_key_exists('unit_cost', $changes) && $changes['unit_cost'] !== null) {
+                    $target->unit_cost = (float) $changes['unit_cost'];
+                }
+                if (array_key_exists('supplier_id', $changes)) {
+                    $target->supplier_id = $changes['supplier_id'];
+                }
+                if (array_key_exists('external_lot_number', $changes)) {
+                    $target->external_lot_number = $changes['external_lot_number'];
+                }
+                if (array_key_exists('mfg_date', $changes)) {
+                    $target->mfg_date = $changes['mfg_date'];
+                }
+                if (array_key_exists('expiry_date', $changes)) {
+                    $target->expiry_date = $changes['expiry_date'];
+                }
+            };
+
+            if ($whChanged || $locChanged) {
+                if ($this->hasLotDownstreamActivity($lot)) {
+                    throw new RuntimeException("Cannot change warehouse or storage location for lot {$lot->lot_number} because stock has already been consumed, reserved, transferred, or adjusted.");
+                }
+
+                $this->validateWarehouseAndLocation($newWhId, $effectiveNewLocId, $newQty);
+
+                InventoryLocationBalance::where('stock_lot_id', $lot->id)
+                    ->where('warehouse_id', $oldWhId)
+                    ->where('location_key', $oldLocKey)
+                    ->delete();
+
+                $lot->warehouse_id = $newWhId;
+                $lot->storage_location_id = $effectiveNewLocId;
+                $lot->received_qty = round($newQty, 4);
+                if (in_array($lot->qc_status, ['QC Approved', 'Released'], true)) {
+                    $lot->available_qty = round($newQty, 4);
+                    $lot->status = 'Active';
+                }
+                $applyMetadata($lot);
+                $lot->save();
+
+                $tx = $this->recordInventoryTransaction('PURCHASE_GRN_EDIT', 'GRN Update', [
+                    'warehouse_id'         => $newWhId,
+                    'source_document_type' => 'GRN',
+                    'source_document_id'   => $grnId,
+                    'source_document_no'   => $grnNumber,
+                    'remarks'              => "GRN Edit Relocation/Update: {$grnNumber}",
+                    'created_by'           => $actorId,
+                ], [
+                    [
+                        'material_id'         => $lot->material_id,
+                        'product_id'          => $lot->product_id,
+                        'stock_lot_id'        => $lot->id,
+                        'warehouse_id'        => $oldWhId,
+                        'storage_location_id' => $oldLocId,
+                        'transaction_type'    => 'Outward',
+                        'inward_quantity'     => 0,
+                        'outward_quantity'    => $oldQty,
+                        'uom_id'              => $uomId,
+                    ],
+                    [
+                        'material_id'         => $lot->material_id,
+                        'product_id'          => $lot->product_id,
+                        'stock_lot_id'        => $lot->id,
+                        'warehouse_id'        => $newWhId,
+                        'storage_location_id' => $effectiveNewLocId,
+                        'transaction_type'    => 'Inward',
+                        'inward_quantity'     => $newQty,
+                        'outward_quantity'    => 0,
+                        'uom_id'              => $uomId,
+                    ],
+                ]);
+
+                $this->syncLocationBalance($lot, $tx->id);
+
+                $oldWhBalance = $this->warehouseItemAvailableBalance($oldWhId, $lot->material_id, $lot->product_id);
+                StockLedger::create([
+                    'transaction_date'    => now(),
+                    'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
+                    'material_id'         => $lot->material_id,
+                    'product_id'          => $lot->product_id,
+                    'stock_lot_id'        => $lot->id,
+                    'transaction_type'    => 'GRN Revision Outward',
+                    'source_type'         => 'PURCHASE_GRN_EDIT',
+                    'inward_qty'          => 0,
+                    'outward_qty'         => $oldQty,
+                    'balance_qty'         => $oldWhBalance,
+                    'unit_cost'           => $lot->unit_cost,
+                    'total_cost'          => $oldQty * (float) $lot->unit_cost,
+                    'warehouse_id'        => $oldWhId,
+                    'storage_location_id' => $oldLocId,
+                    'reference_type'      => 'GRN',
+                    'reference_id'        => $grnId,
+                    'reference_no'        => $grnNumber,
+                    'remarks'             => "GRN {$grnNumber} warehouse/location updated",
+                    'created_by'          => $actorId,
+                ]);
+
+                $newWhBalance = $this->warehouseItemAvailableBalance($newWhId, $lot->material_id, $lot->product_id);
+                StockLedger::create([
+                    'transaction_date'    => now(),
+                    'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
+                    'material_id'         => $lot->material_id,
+                    'product_id'          => $lot->product_id,
+                    'stock_lot_id'        => $lot->id,
+                    'transaction_type'    => 'GRN Revision Inward',
+                    'source_type'         => 'PURCHASE_GRN_EDIT',
+                    'inward_qty'          => $newQty,
+                    'outward_qty'         => 0,
+                    'balance_qty'         => $newWhBalance,
+                    'unit_cost'           => $lot->unit_cost,
+                    'total_cost'          => $newQty * (float) $lot->unit_cost,
+                    'warehouse_id'        => $newWhId,
+                    'storage_location_id' => $effectiveNewLocId,
+                    'reference_type'      => 'GRN',
+                    'reference_id'        => $grnId,
+                    'reference_no'        => $grnNumber,
+                    'remarks'             => "GRN {$grnNumber} warehouse/location updated",
+                    'created_by'          => $actorId,
+                ]);
+
+                return $lot;
+            }
+
+            $delta = round($newQty - $oldQty, 4);
+            if ($delta < -0.00001) {
+                $reduceBy = abs($delta);
+                if (in_array($lot->qc_status, ['QC Approved', 'Released'], true)) {
+                    if ((float) $lot->available_qty + 0.0001 < $reduceBy) {
+                        throw new RuntimeException("Cannot reduce lot {$lot->lot_number} by {$reduceBy}; only {$lot->available_qty} is available (remaining stock is already consumed, reserved, or transferred).");
+                    }
+                    $lot->available_qty = round(max(0.0, (float) $lot->available_qty - $reduceBy), 4);
+                } else {
+                    if ($this->hasLotDownstreamActivity($lot) || $newQty < ((float) $lot->consumed_qty + (float) $lot->reserved_qty)) {
+                        throw new RuntimeException("Cannot reduce lot {$lot->lot_number} because stock from this lot already has downstream activity.");
+                    }
+                }
+
+                $lot->received_qty = round(max(0.0, (float) $lot->received_qty - $reduceBy), 4);
+                if ($lot->available_qty <= 0 && $lot->reserved_qty <= 0 && !in_array($lot->qc_status, ['QC Hold', 'QC Pending'], true)) {
+                    $lot->status = 'Exhausted';
+                }
+            } elseif ($delta > 0.00001) {
+                $this->validateWarehouseAndLocation($newWhId, $effectiveNewLocId, $delta);
+                $lot->received_qty = round((float) $lot->received_qty + $delta, 4);
+                if (in_array($lot->qc_status, ['QC Approved', 'Released'], true)) {
+                    $lot->available_qty = round((float) $lot->available_qty + $delta, 4);
+                    $lot->status = 'Active';
+                }
+            }
+
+            $applyMetadata($lot);
+            $lot->save();
+
+            if (abs($delta) > 0.00001) {
+                $isAdd = $delta > 0;
+                $absDelta = abs($delta);
+                $tx = $this->recordInventoryTransaction('PURCHASE_GRN_EDIT', $isAdd ? 'Inward' : 'Outward', [
+                    'warehouse_id'         => $newWhId,
+                    'source_document_type' => 'GRN',
+                    'source_document_id'   => $grnId,
+                    'source_document_no'   => $grnNumber,
+                    'remarks'              => "GRN Qty Updated ({$oldQty} -> {$newQty}): {$grnNumber}",
+                    'created_by'           => $actorId,
+                ], [[
+                    'material_id'         => $lot->material_id,
+                    'product_id'          => $lot->product_id,
+                    'stock_lot_id'        => $lot->id,
+                    'warehouse_id'        => $newWhId,
+                    'storage_location_id' => $effectiveNewLocId,
+                    'transaction_type'    => $isAdd ? 'Inward' : 'Outward',
+                    'inward_quantity'     => $isAdd ? $absDelta : 0,
+                    'outward_quantity'    => $isAdd ? 0 : $absDelta,
+                    'uom_id'              => $uomId,
+                ]]);
+
+                $this->syncLocationBalance($lot, $tx->id);
+
+                $currentBalance = $this->warehouseItemAvailableBalance($newWhId, $lot->material_id, $lot->product_id);
+                StockLedger::create([
+                    'transaction_date'    => now(),
+                    'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
+                    'material_id'         => $lot->material_id,
+                    'product_id'          => $lot->product_id,
+                    'stock_lot_id'        => $lot->id,
+                    'transaction_type'    => $isAdd ? 'GRN Revision Inward' : 'GRN Revision Outward',
+                    'source_type'         => 'PURCHASE_GRN_EDIT',
+                    'inward_qty'          => $isAdd ? $absDelta : 0,
+                    'outward_qty'         => $isAdd ? 0 : $absDelta,
+                    'balance_qty'         => $currentBalance,
+                    'unit_cost'           => $lot->unit_cost,
+                    'total_cost'          => $absDelta * (float) $lot->unit_cost,
+                    'warehouse_id'        => $newWhId,
+                    'storage_location_id' => $effectiveNewLocId,
+                    'reference_type'      => 'GRN',
+                    'reference_id'        => $grnId,
+                    'reference_no'        => $grnNumber,
+                    'remarks'             => "GRN {$grnNumber} qty updated ({$oldQty} -> {$newQty})",
+                    'created_by'          => $actorId,
+                ]);
+            } else {
+                $this->syncLocationBalance($lot);
+            }
+
+            return $lot;
+        });
+    }
+
+    /**
+     * Reverse and zero out an untouched StockLot when its GRN line item is removed or replaced during GRN edit.
+     */
+    public function removeGrnItemLot(StockLot $stockLot, float $qty, string $grnNumber, int $grnId, ?int $userId = null): void
+    {
+        DB::transaction(function () use ($stockLot, $qty, $grnNumber, $grnId, $userId) {
+            $lot = StockLot::where('id', $stockLot->id)->lockForUpdate()->firstOrFail();
+            if ($this->hasLotDownstreamActivity($lot)) {
+                throw new RuntimeException("Cannot remove or change material for lot {$lot->lot_number} because stock has already been consumed, reserved, transferred, or adjusted.");
+            }
+
+            $lot->loadMissing('material', 'product');
+            $actorId = $userId ?? Auth::id();
+            $uomId = $lot->material?->base_uom_id ?? $lot->product?->base_uom_id;
+            $whId = (int) $lot->warehouse_id;
+            $locId = $lot->storage_location_id ? (int) $lot->storage_location_id : null;
+
+            $lot->received_qty = 0;
+            $lot->available_qty = 0;
+            $lot->status = 'Exhausted';
+            $lot->save();
+
+            $this->recordInventoryTransaction('PURCHASE_GRN_EDIT', 'Outward', [
+                'warehouse_id'         => $whId,
+                'source_document_type' => 'GRN',
+                'source_document_id'   => $grnId,
+                'source_document_no'   => $grnNumber,
+                'remarks'              => "GRN Line Removed: {$grnNumber}",
+                'created_by'           => $actorId,
+            ], [[
+                'material_id'         => $lot->material_id,
+                'product_id'          => $lot->product_id,
+                'stock_lot_id'        => $lot->id,
+                'warehouse_id'        => $whId,
+                'storage_location_id' => $locId,
+                'transaction_type'    => 'Outward',
+                'inward_quantity'     => 0,
+                'outward_quantity'    => $qty,
+                'uom_id'              => $uomId,
+            ]]);
+
+            InventoryLocationBalance::where('stock_lot_id', $lot->id)->delete();
+
+            $currentBalance = $this->warehouseItemAvailableBalance($whId, $lot->material_id, $lot->product_id);
+            StockLedger::create([
+                'transaction_date'    => now(),
+                'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
+                'material_id'         => $lot->material_id,
+                'product_id'          => $lot->product_id,
+                'stock_lot_id'        => $lot->id,
+                'transaction_type'    => 'GRN Line Removed',
+                'source_type'         => 'PURCHASE_GRN_EDIT',
+                'inward_qty'          => 0,
+                'outward_qty'         => $qty,
+                'balance_qty'         => $currentBalance,
+                'unit_cost'           => $lot->unit_cost,
+                'total_cost'          => $qty * (float) $lot->unit_cost,
+                'warehouse_id'        => $whId,
+                'storage_location_id' => $locId,
+                'reference_type'      => 'GRN',
+                'reference_id'        => $grnId,
+                'reference_no'        => $grnNumber,
+                'remarks'             => "GRN {$grnNumber} line item removed",
+                'created_by'          => $actorId,
+            ]);
+        });
+    }
+
+    protected function warehouseItemAvailableBalance(int $warehouseId, ?int $materialId, ?int $productId): float
+    {
+        $query = StockLot::where('warehouse_id', $warehouseId);
+        if ($materialId) {
+            $query->where('material_id', $materialId);
+        } elseif ($productId) {
+            $query->where('product_id', $productId);
+        }
+
+        return (float) $query->sum('available_qty');
+    }
+
+    /**
      * Reserve/allocate stock from a lot. Validates available stock.
      */
     public function allocate(int $stockLotId, float $qty, string $referenceNo, ?int $batchId = null): StockLot
