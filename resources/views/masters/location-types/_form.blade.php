@@ -14,7 +14,7 @@
 
 <div class="row g-3">
     <div class="col-12">
-        <h6 class="fw-bold text-dark small text-uppercase mb-0">A. Basic Information</h6>
+        <h6 class="fw-bold text-dark small mb-0">A. Basic Information</h6>
     </div>
 
     <div class="col-md-4">
@@ -62,7 +62,7 @@
 
     <div class="col-12 mt-2">
         <hr class="my-1">
-        <h6 class="fw-bold text-dark small text-uppercase mt-2 mb-0">B. Hierarchy & Inventory Settings</h6>
+        <h6 class="fw-bold text-dark small mt-2 mb-0">B. Hierarchy & Inventory Settings</h6>
     </div>
 
     <div class="col-md-4">
@@ -91,7 +91,7 @@
 
     <div class="col-12 mt-2">
         <hr class="my-1">
-        <h6 class="fw-bold text-dark small text-uppercase mt-2 mb-0">C. Default Numbering Preferences</h6>
+        <h6 class="fw-bold text-dark small mt-2 mb-0">C. Default Numbering Preferences</h6>
     </div>
 
     <div class="col-md-3">

@@ -60,7 +60,7 @@
                         @forelse($uoms as $uom)
                             @php $isUsed = isset($usedIds[$uom->id]); @endphp
                             <tr>
-                                <td data-label="UOM Name" class="fw-semibold text-dark">{{ $uom->uom_name }}</td>
+                                <td data-label="UOM Name" class="fw-semibold text-dark"><span class="text-dark">{{ $uom->uom_name }}</span></td>
                                 <td data-label="UOM Code">
                                     <span class="badge bg-light text-dark border">{{ $uom->uom_code }}</span>
                                 </td>
@@ -132,9 +132,7 @@
                     <h5 class="modal-title fw-bold">View UOM</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body" id="viewUomModalBody">
-                    <div class="text-center py-4 text-muted">Loading...</div>
-                </div>
+                <div class="modal-body" id="viewUomModalBody"></div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
@@ -146,9 +144,7 @@
         function openUomViewModal(url) {
             const modalEl = document.getElementById('viewUomModal');
             const bodyEl = document.getElementById('viewUomModalBody');
-            bodyEl.innerHTML = '<div class="text-center py-4 text-muted">Loading...</div>';
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-            modal.show();
 
             fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json())
@@ -168,9 +164,11 @@
                             <div class="col-12"><small class="text-muted d-block">Usage Status</small><div>${usageItems || '<span class="text-muted small">Not referenced by any record</span>'}</div></div>
                         </div>
                     `;
+                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load UOM details.</div>';
+                    modal.show();
                 });
         }
     </script>

@@ -86,9 +86,9 @@
                 <form action="{{ route('masters.departments.store') }}" method="POST">
                     @csrf
                     <div class="modal-body">
-                        <div class="mb-3"><label class="form-label small fw-semibold">Code *</label><input type="text"
+                        <div class="mb-3"><label class="form-label small fw-semibold required">Code</label><input type="text"
                                 name="code" class="form-control" placeholder="e.g. DEPT-QC" required></div>
-                        <div class="mb-3"><label class="form-label small fw-semibold">Department Name *</label><input
+                        <div class="mb-3"><label class="form-label small fw-semibold required">Department Name</label><input
                                 type="text" name="name" class="form-control" placeholder="e.g. Quality Control" required>
                         </div>
                         <div class="mb-3">
@@ -124,7 +124,7 @@
                 <form id="editDeptForm" method="POST">
                     @csrf @method('PUT')
                     <div class="modal-body">
-                        <div class="mb-3"><label class="form-label small fw-semibold">Department Name *</label><input
+                        <div class="mb-3"><label class="form-label small fw-semibold required">Department Name</label><input
                                 type="text" name="name" id="edName" class="form-control" required></div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Plant</label>

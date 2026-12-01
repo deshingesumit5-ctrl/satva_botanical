@@ -55,17 +55,30 @@
                             <th width="60">#</th>
                             <th>Material Code</th>
                             <th>Material Name</th>
-                            <th>Quantity</th>
+                            <th class="text-end">Available Stock Now</th>
+                            <th class="text-end">Qty to Order</th>
                             <th>UOM</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach($requisition->items as $idx => $item)
+                        @php
+                            $liveQty = $liveStockMap[$item->material_id] ?? ($item->available_stock ?? 0);
+                            $snapshotQty = $item->available_stock;
+                        @endphp
                         <tr>
                             <td>{{ $idx + 1 }}</td>
                             <td class="fw-bold text-success">{{ $item->material->material_code ?? '-' }}</td>
                             <td class="fw-semibold text-dark">{{ $item->material->name ?? '-' }}</td>
-                            <td>{{ $item->quantity }}</td>
+                            <td class="text-end">
+                                <span class="badge bg-info-subtle text-info-emphasis border">
+                                    {{ rtrim(rtrim(number_format((float) $liveQty, 4, '.', ''), '0'), '.') ?: '0' }} {{ $item->material->baseUom->uom_code ?? ($item->uom->symbol ?? '') }}
+                                </span>
+                                @if($snapshotQty !== null && (float) $snapshotQty !== (float) $liveQty)
+                                    <div class="small text-muted">At PR: {{ rtrim(rtrim(number_format((float) $snapshotQty, 4, '.', ''), '0'), '.') ?: '0' }}</div>
+                                @endif
+                            </td>
+                            <td class="text-end fw-semibold">{{ rtrim(rtrim(number_format((float) $item->quantity, 4, '.', ''), '0'), '.') ?: '0' }}</td>
                             <td>{{ $item->uom->symbol ?? '-' }}</td>
                         </tr>
                         @endforeach

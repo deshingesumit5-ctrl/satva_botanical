@@ -88,7 +88,8 @@ class RecipeBuilderController extends Controller
                 $products = Product::where('status', 'Active')->orderBy('name')->get();
                 $uoms = Uom::where('status', 'Active')->get();
                 $warehouses = Warehouse::where('status', 'Active')->get();
-                return view('recipe.builder.step5', compact('recipe', 'version', 'step', 'recipeStages', 'materials', 'products', 'uoms', 'warehouses', 'isReadOnly'));
+                $eligibility = app(\App\Services\EligibilityService::class);
+                return view('recipe.builder.step5', compact('recipe', 'version', 'step', 'recipeStages', 'materials', 'products', 'uoms', 'warehouses', 'isReadOnly', 'eligibility'));
 
             case 6:
                 $recipeStages = RecipeStage::with(['stage', 'equipments.equipment'])

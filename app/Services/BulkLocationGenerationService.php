@@ -19,9 +19,9 @@ class BulkLocationGenerationService
     public const CHUNK_SIZE = 1000;
 
     /**
-     * Validate and create a Preview generation log before starting execution.
+     * Validate inputs and compute preview level breakdown attributes.
      */
-    public function createPreview(array $data, ?User $user = null): LocationGenerationLog
+    private function resolvePreviewPayload(array $data): array
     {
         $warehouse = Warehouse::findOrFail($data['warehouse_id']);
         if ($warehouse->status !== 'Active' || !$warehouse->supportsDetailedLocationTracking()) {
@@ -172,8 +172,7 @@ class BulkLocationGenerationService
             }
         }
 
-        $log = LocationGenerationLog::create([
-            'generation_code'           => LocationGenerationLog::generateNextCode(),
+        return [
             'warehouse_id'              => $warehouse->id,
             'structure_id'              => $structure->id,
             'configuration_version'     => $structure->version_number,
@@ -183,17 +182,53 @@ class BulkLocationGenerationService
             'target_location_type_id'   => $targetChildTypeId,
             'additional_count'          => $additionalCount,
             'expected_count'            => $expectedTotal,
-            'generated_count'           => 0,
-            'failed_count'              => 0,
             'level_progress_json'       => $levelPreview,
-            'status'                    => 'Preview',
-            'remarks'                   => $data['remarks'] ?? null,
-            'generated_by'              => $user?->id,
-        ]);
+        ];
+    }
+
+    /**
+     * Validate and create a Preview generation log before starting execution.
+     */
+    public function createPreview(array $data, ?User $user = null): LocationGenerationLog
+    {
+        $payload = $this->resolvePreviewPayload($data);
+
+        $log = LocationGenerationLog::create(array_merge($payload, [
+            'generation_code' => LocationGenerationLog::generateNextCode(),
+            'generated_count' => 0,
+            'failed_count'    => 0,
+            'status'          => 'Preview',
+            'remarks'         => $data['remarks'] ?? null,
+            'generated_by'    => $user?->id,
+        ]));
 
         AuditService::log('masters', $log->generation_code, 'preview', null, $log->toArray(), 'Created bulk location generation preview');
 
         return $log;
+    }
+
+    /**
+     * Update a bulk location generation log (full settings while Preview/Draft; remarks afterwards).
+     */
+    public function updatePreview(LocationGenerationLog $log, array $data, ?User $user = null): LocationGenerationLog
+    {
+        $oldValues = $log->toArray();
+
+        if (in_array($log->status, ['Draft', 'Preview'], true)) {
+            $payload = $this->resolvePreviewPayload($data);
+            $log->update(array_merge($payload, [
+                'remarks' => $data['remarks'] ?? null,
+            ]));
+        } else {
+            $log->update([
+                'remarks' => $data['remarks'] ?? null,
+            ]);
+        }
+
+        $fresh = $log->fresh();
+        AuditService::log('masters', $fresh->generation_code, 'update', $oldValues, $fresh->toArray(), 'Updated bulk location generation');
+
+        return $fresh;
     }
 
     /**

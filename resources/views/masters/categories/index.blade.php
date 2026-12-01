@@ -111,17 +111,17 @@
                 </div>
                 <div class="modal-body">
                     <div class="mb-3">
-                        <label class="form-label required">CATEGORY NAME *</label>
+                        <label class="form-label required">Category Name</label>
                         <input type="text" name="name" class="form-control" required
                             placeholder="e.g. Standardized Herbal Extracts">
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label">DISPLAY ORDER</label>
+                            <label class="form-label">Display Order</label>
                             <input type="number" name="display_order" class="form-control" value="1" min="1">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">STATUS</label>
+                            <label class="form-label">Status</label>
                             <select name="status" class="form-select">
                                 <option value="Active">Active</option>
                                 <option value="Inactive">Inactive</option>

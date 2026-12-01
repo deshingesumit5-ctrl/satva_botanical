@@ -1090,17 +1090,25 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
 
     window.normalizeModalStatusField(form);
 
+    const inlineScripts = (executeScripts && mainContent)
+        ? Array.from(mainContent.querySelectorAll('script'))
+            .filter(function (s) { return !s.src; })
+            .map(function (s) { return s.textContent; })
+        : [];
+
     bodyEl.innerHTML = '';
     bodyEl.appendChild(form);
 
-    if (executeScripts && mainContent) {
-        // Execute any inline scripts from the form page (e.g. addItemRow, loadWhConfig, calculateTotals)
-        mainContent.querySelectorAll('script').forEach(function (oldScript) {
-            if (oldScript.src) return;
+    if (inlineScripts.length) {
+        // Collect inline scripts BEFORE moving <form> out of mainContent so scripts inside <form> also run
+        inlineScripts.forEach(function (code) {
             const newScript = document.createElement('script');
-            newScript.textContent = oldScript.textContent;
+            newScript.textContent = code;
             bodyEl.appendChild(newScript);
         });
+    }
+    if (window.initUomPrecisionInputs) {
+        window.initUomPrecisionInputs(bodyEl);
     }
 
     window.clearAntiAutofillFields(bodyEl);
@@ -1207,29 +1215,23 @@ window.openUrlInFormModal = async function (url) {
         submitBtn.onclick = null;
     }
 
-    titleEl.textContent = 'Loading...';
-    bodyEl.innerHTML = '<div class="text-center py-5 text-muted"><div class="spinner-border text-success mb-2"></div><div>Loading form...</div></div>';
-
+    const reqSeq = (window._sattvaModalReqSeq = (window._sattvaModalReqSeq || 0) + 1);
     const bsModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
-    bsModal.show();
 
     try {
-        const res = await fetch(url, {
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'text/html',
-            },
-            credentials: 'same-origin',
-        });
+        const resHtml = await window.fetchModalFormHtml(url);
+        if (window._sattvaModalReqSeq !== reqSeq) return;
 
-        if (!res.ok) {
-            bodyEl.innerHTML = `<div class="alert alert-danger mb-0">Unable to load form (HTTP ${res.status}).</div>`;
+        if (!resHtml.ok) {
+            titleEl.textContent = 'Error';
+            bodyEl.innerHTML = `<div class="alert alert-danger mb-0">Unable to load form (HTTP ${resHtml.status}).</div>`;
+            if (submitBtn) submitBtn.classList.add('d-none');
+            if (!modalEl.classList.contains('show')) bsModal.show();
             return;
         }
 
-        const html = await res.text();
         const parser = new DOMParser();
-        const doc = parser.parseFromString(html, 'text/html');
+        const doc = parser.parseFromString(resHtml.html, 'text/html');
 
         const mainContent = doc.querySelector('.main-content') || doc.body;
         const pageTitle = mainContent.querySelector('.page-title, h2, h1')?.textContent?.trim()
@@ -1241,15 +1243,90 @@ window.openUrlInFormModal = async function (url) {
             titleEl.textContent = pageTitle;
             bodyEl.innerHTML = mainContent.innerHTML;
             if (submitBtn) submitBtn.classList.add('d-none');
+            if (!modalEl.classList.contains('show')) bsModal.show();
             return;
         }
 
         titleEl.textContent = pageTitle;
         window.setupDynamicModalForm(modalEl, mainContent, form, url, true);
+        if (!modalEl.classList.contains('show')) bsModal.show();
     } catch (err) {
+        if (window._sattvaModalReqSeq !== reqSeq) return;
+        titleEl.textContent = 'Error';
         bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Failed to load form content.</div>';
+        if (submitBtn) submitBtn.classList.add('d-none');
+        if (!modalEl.classList.contains('show')) bsModal.show();
     }
 };
+
+window._sattvaModalPrefetch = window._sattvaModalPrefetch || new Map();
+
+window.clearModalPrefetchCache = function () {
+    window._sattvaModalPrefetch.clear();
+};
+
+if (typeof window.refreshCurrentListView === 'function') {
+    const _origRefreshListView = window.refreshCurrentListView;
+    window.refreshCurrentListView = async function () {
+        window.clearModalPrefetchCache();
+        return _origRefreshListView.apply(this, arguments);
+    };
+}
+
+window.fetchModalFormHtml = function (url) {
+    const cache = window._sattvaModalPrefetch;
+    const isEdit = /\/\d+\/edit(?:\?|$)/i.test(url);
+    const ttlMs = isEdit ? 4000 : 15000;
+    const existing = cache.get(url);
+
+    if (existing && (Date.now() - existing.ts) < ttlMs) {
+        if (isEdit) {
+            cache.delete(url);
+        }
+        return existing.promise;
+    }
+
+    const promise = fetch(url, {
+        headers: {
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-Sattva-Modal': '1',
+            'Accept': 'text/html',
+        },
+        credentials: 'same-origin',
+    }).then(async function (res) {
+        if (!res.ok) {
+            cache.delete(url);
+            return { ok: false, status: res.status, html: '' };
+        }
+        const html = await res.text();
+        return { ok: true, status: res.status, html: html };
+    }).catch(function (err) {
+        cache.delete(url);
+        throw err;
+    });
+
+    cache.set(url, { ts: Date.now(), promise: promise });
+    return promise;
+};
+
+function triggerModalLinkPrefetch(e) {
+    const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!link) return;
+    const href = link.getAttribute('href');
+    if (!window.isModalEligibleFormUrl(href)) return;
+
+    const absUrl = link.href;
+    const existing = window._sattvaModalPrefetch.get(absUrl);
+    if (existing && (Date.now() - existing.ts) < 4000) return;
+
+    window.fetchModalFormHtml(absUrl).catch(function () {});
+}
+
+document.addEventListener('pointerdown', triggerModalLinkPrefetch, { passive: true });
+document.addEventListener('mouseover', triggerModalLinkPrefetch, { passive: true });
+document.addEventListener('submit', function () {
+    window.clearModalPrefetchCache();
+}, true);
 
 /**
  * Intercept clicks on Add (/create) and Edit (/edit) links in the Change 4 scope
@@ -1354,22 +1431,34 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
 
         const boxWidth = Math.round(rect.width);
         const topPos = Math.round(rect.bottom + 2);
-        const leftPos = Math.round(rect.left);
+        const modalContent = activeSelect.closest('.modal-content');
+        const containerRect = modalContent
+            ? modalContent.getBoundingClientRect()
+            : { left: 8, right: window.innerWidth - 8, bottom: window.innerHeight - 12 };
+        const containerWidth = modalContent
+            ? (containerRect.right - containerRect.left)
+            : window.innerWidth;
+        const maxAllowedWidth = Math.max(boxWidth, Math.floor(containerWidth - 24));
+
+        activeMenu.style.width = 'max-content';
+        activeMenu.style.minWidth = boxWidth + 'px';
+        activeMenu.style.maxWidth = Math.min(560, maxAllowedWidth) + 'px';
+
+        const menuWidth = Math.ceil(activeMenu.getBoundingClientRect().width || boxWidth);
+        const minLeft = Math.round((modalContent ? containerRect.left : 0) + 12);
+        const maxLeft = Math.round((modalContent ? containerRect.right : window.innerWidth) - menuWidth - 12);
+        const desiredLeft = Math.round(rect.left);
+        const leftPos = Math.max(minLeft, Math.min(desiredLeft, Math.max(minLeft, maxLeft)));
 
         activeMenu.style.left = leftPos + 'px';
         activeMenu.style.top = topPos + 'px';
-        activeMenu.style.width = boxWidth + 'px';
-        activeMenu.style.minWidth = boxWidth + 'px';
-        activeMenu.style.maxWidth = boxWidth + 'px';
 
-        const modalContent = activeSelect.closest('.modal-content');
         if (modalContent) {
-            const modalRect = modalContent.getBoundingClientRect();
-            const availInsideModal = Math.floor(modalRect.bottom - topPos - 8);
-            activeMenu.style.maxHeight = Math.max(120, Math.min(240, availInsideModal)) + 'px';
+            const availInsideModal = Math.floor(containerRect.bottom - topPos - 8);
+            activeMenu.style.maxHeight = Math.max(120, Math.min(260, availInsideModal)) + 'px';
         } else {
             const availViewport = Math.floor(window.innerHeight - topPos - 12);
-            activeMenu.style.maxHeight = Math.max(120, Math.min(260, availViewport)) + 'px';
+            activeMenu.style.maxHeight = Math.max(120, Math.min(280, availViewport)) + 'px';
         }
     }
 

@@ -49,8 +49,9 @@
                                         <option value="">None / Intermediate</option>
                                         @foreach($materials as $mat)
                                             @php
-                                                $canConsume = (bool) ($mat->category?->production_consumption_applicable ?? true);
-                                                $canOutput = (bool) ($mat->category?->production_output_applicable ?? false);
+                                                $eligSvc = $eligibility ?? app(\App\Services\EligibilityService::class);
+                                                $canConsume = $eligSvc->canConsume($mat);
+                                                $canOutput = $eligSvc->canOutput($mat);
                                                 $isEligForRow = ($m->direction === 'output') ? $canOutput : $canConsume;
                                                 $keepSelected = (int) $m->material_id === (int) $mat->id;
                                             @endphp
@@ -115,8 +116,9 @@ function addMaterialRow(rsId) {
         <td>
             <select name="materials[${rsId}][${idx}][material_id]" class="form-select form-select-sm recipe-mat-select">
                 <option value="">None / Intermediate</option>
+                @php $eligSvc = $eligibility ?? app(\App\Services\EligibilityService::class); @endphp
                 @foreach($materials as $mat)
-                    <option value="{{ $mat->id }}" data-can-consume="{{ ($mat->category?->production_consumption_applicable ?? true) ? 1 : 0 }}" data-can-output="{{ ($mat->category?->production_output_applicable ?? false) ? 1 : 0 }}">{{ $mat->name }} ({{ $mat->category?->name ?? $mat->material_type }})</option>
+                    <option value="{{ $mat->id }}" data-can-consume="{{ $eligSvc->canConsume($mat) ? 1 : 0 }}" data-can-output="{{ $eligSvc->canOutput($mat) ? 1 : 0 }}">{{ $mat->name }} ({{ $mat->category?->name ?? $mat->material_type }})</option>
                 @endforeach
             </select>
         </td>

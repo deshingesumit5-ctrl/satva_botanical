@@ -9,6 +9,7 @@ class PurchaseRequisitionItem extends Model
     protected $guarded = [];
 
     protected $casts = [
+        'available_stock' => 'decimal:4',
         'required_qty' => 'decimal:4',
         'required_date' => 'date',
     ];

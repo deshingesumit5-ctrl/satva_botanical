@@ -137,7 +137,7 @@ input[name="search"]::placeholder,
 /* --- Form Labels --- */
 .form-label,
 label:not(.form-check-label):not(.btn):not(.input-group-text) {
-    text-transform: uppercase !important;
+    text-transform: none !important;
     font-size: 11.5px !important;
     font-weight: 600 !important;
     letter-spacing: 0.04em !important;
@@ -420,7 +420,7 @@ table.table tbody tr:hover,
 }
 
 /* Serial numbers grey */
-td:first-child:not([colspan]),
+td:first-child:not([colspan]):not(.text-dark):not(.fw-semibold):not(.fw-bold),
 .col-serial {
     color: #94a3b8 !important;
     font-size: 13px !important;
@@ -690,9 +690,9 @@ button.btn-outline-danger:hover {
     color: #0f172a;
     border-radius: 6px;
     cursor: pointer;
-    white-space: normal;
-    word-wrap: break-word;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    word-wrap: normal;
+    overflow-wrap: normal;
     user-select: none;
     transition: background-color 0.1s ease, color 0.1s ease;
 }

@@ -44,9 +44,12 @@ class StockAdjustmentController extends Controller
 
     public function create()
     {
-        $lots = StockLot::with(['material.baseUom', 'product.baseUom', 'warehouse'])
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $lots = StockLot::with(['material.baseUom', 'material.category', 'product.baseUom', 'warehouse'])
             ->where('status', 'Active')
-            ->get();
+            ->get()
+            ->filter(fn($l) => !$l->material || $eligibility->isInventoryItem($l->material))
+            ->values();
 
         return view('inventory.adjustments.create', compact('lots'));
     }
@@ -61,7 +64,10 @@ class StockAdjustmentController extends Controller
         ]);
         $validator->after(function ($v) use ($request) {
             if ($request->filled('stock_lot_id')) {
-                $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
+                $lot = StockLot::with(['material.category', 'product'])->find($request->input('stock_lot_id'));
+                if ($lot?->material && !app(\App\Services\EligibilityService::class)->isInventoryItem($lot->material)) {
+                    $v->errors()->add('stock_lot_id', "Material '{$lot->material->name}' is not Inventory Applicable.");
+                }
                 $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
                 \App\Rules\UomDecimalPrecision::check(
                     $request->input('quantity'),

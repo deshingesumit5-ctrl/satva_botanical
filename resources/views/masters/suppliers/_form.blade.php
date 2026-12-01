@@ -3,6 +3,7 @@
     $uid = $isEdit ? 'edit_' . $supplier->id : 'create';
     $allStates = $states ?? \App\Models\StateMaster::dropdownOptions($isEdit ? $supplier->state_id : null, true);
     $currentStateId = old('state_id', $isEdit ? $supplier->state_id : '');
+    $currentStateCode = old('registered_address.state_code', optional($allStates->firstWhere('id', (int) $currentStateId))->gst_state_code ?? ($regAddr?->state_code ?? ''));
     $isAddrSpecial = $currentStateId && ($allStates->firstWhere('id', (int) $currentStateId)?->state_type === 'SPECIAL_REFERENCE');
     $selectedKeys = old('products', $isEdit ? $supplier->items->map(fn ($it) => $it->selection_key)->all() : []);
     $selectedKeys = (array) $selectedKeys;
@@ -16,6 +17,7 @@
     $commAddr = $isEdit ? $supplier->addresses->firstWhere('address_type', 'Communication') : null;
     $commSameAsReg = old('communication_address.same_as_registered', $commAddr ? ($commAddr->same_as_registered ? '1' : '0') : '1');
     $commStateId = old('communication_address.state_id', $commAddr?->state_id ?? '');
+    $commStateCode = old('communication_address.state_code', optional($allStates->firstWhere('id', (int) $commStateId))->gst_state_code ?? ($commAddr?->state_code ?? ''));
 
     $term = $isEdit ? $supplier->commercialTerms->firstWhere('status', 'Active') : null;
 
@@ -53,7 +55,7 @@
 </div>
 
 <!-- 1. BASIC DETAILS -->
-<h6 class="fw-bold text-uppercase text-success small mb-3"><i class="bi bi-building me-1"></i> Basic Identification & Contact</h6>
+<h6 class="fw-bold text-success small mb-3"><i class="bi bi-building me-1"></i> Basic Identification & Contact</h6>
 <div class="row g-3 mb-4">
     <div class="col-md-3 col-12">
         <label class="form-label">Supplier Code</label>
@@ -235,7 +237,7 @@
         <div class="row g-3">
             <!-- Registered Address -->
             <div class="col-lg-6 border-end-lg">
-                <div class="fw-bold small text-uppercase text-muted mb-2">Registered Address</div>
+                <div class="fw-bold small text-muted mb-2">Registered Address</div>
                 <div class="row g-2">
                     <div class="col-12">
                         <label class="form-label required small">Address Line 1</label>
@@ -291,7 +293,7 @@
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small">Code</label>
-                        <input type="text" id="regAddrStateCode_{{ $uid }}" class="form-control form-control-sm bg-light text-center" readonly>
+                        <input type="text" name="registered_address[state_code]" id="regAddrStateCode_{{ $uid }}" class="form-control form-control-sm bg-light text-center" value="{{ $currentStateCode }}" readonly>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Pincode</label>
@@ -308,7 +310,7 @@
             <!-- Communication Address -->
             <div class="col-lg-6">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="fw-bold small text-uppercase text-muted">Communication Address</span>
+                    <span class="fw-bold small text-muted">Communication Address</span>
                     <div class="form-check mb-0">
                         <input type="hidden" name="communication_address[same_as_registered]" value="0">
                         <input class="form-check-input" type="checkbox" name="communication_address[same_as_registered]" value="1"
@@ -347,21 +349,25 @@
                         <input type="text" name="communication_address[district]" id="commAddrDistrict_{{ $uid }}" class="form-control form-control-sm"
                             value="{{ old('communication_address.district', $commAddr?->district ?? '') }}">
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-5">
                         <label class="form-label small">State</label>
                         <select name="communication_address[state_id]" id="commAddrState_{{ $uid }}" class="form-select form-select-sm">
                             <option value="">Select State</option>
                             @foreach($allStates as $st)
-                                <option value="{{ $st->id }}" {{ (string) $commStateId === (string) $st->id ? 'selected' : '' }}>{{ $st->display_label }}</option>
+                                <option value="{{ $st->id }}" data-code="{{ $st->gst_state_code }}" {{ (string) $commStateId === (string) $st->id ? 'selected' : '' }}>{{ $st->display_label }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small">Code</label>
+                        <input type="text" name="communication_address[state_code]" id="commAddrStateCode_{{ $uid }}" class="form-control form-control-sm bg-light text-center" value="{{ $commStateCode }}" readonly>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label small">Pincode</label>
                         <input type="text" name="communication_address[pincode]" id="commAddrPincode_{{ $uid }}" class="form-control form-control-sm"
                             value="{{ old('communication_address.pincode', $commAddr?->pincode ?? '') }}" maxlength="10">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-2">
                         <label class="form-label small">Country</label>
                         <input type="text" name="communication_address[country]" class="form-control form-control-sm bg-light" value="India" readonly>
                     </div>
@@ -578,18 +584,29 @@
     </div>
 </div>
 
-@push('scripts')
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    // 1. State code auto-fetch on Registered Address
+(function initSupplierForm_{{ $uid }}() {
+    // 1. State code auto-fetch on Registered & Communication Addresses
     const regState = document.getElementById('supAddrState_{{ $uid }}');
     const regCode = document.getElementById('regAddrStateCode_{{ $uid }}');
+    const commState = document.getElementById('commAddrState_{{ $uid }}');
+    const commCode = document.getElementById('commAddrStateCode_{{ $uid }}');
+    if (!regState) return;
+    if (regState.dataset.supInit === '1') return;
+    regState.dataset.supInit = '1';
+
     function updateRegStateCode() {
         const opt = regState?.options[regState.selectedIndex];
         if (regCode) regCode.value = opt?.dataset?.code || '';
     }
-    regState?.addEventListener('change', updateRegStateCode);
+    function updateCommStateCode() {
+        const opt = commState?.options[commState.selectedIndex];
+        if (commCode) commCode.value = opt?.dataset?.code || '';
+    }
+    regState.addEventListener('change', updateRegStateCode);
+    commState?.addEventListener('change', updateCommStateCode);
     updateRegStateCode();
+    updateCommStateCode();
 
     // 2. Communication Address Same-As-Registered toggle
     const sameCb = document.getElementById('commSameAsReg_{{ $uid }}');
@@ -603,8 +620,10 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('commAddrLocality_{{ $uid }}').value = document.getElementById('regAddrLocality_{{ $uid }}').value;
             document.getElementById('commAddrCity_{{ $uid }}').value = document.getElementById('regAddrCity_{{ $uid }}').value;
             document.getElementById('commAddrDistrict_{{ $uid }}').value = document.getElementById('regAddrDistrict_{{ $uid }}').value;
-            document.getElementById('commAddrState_{{ $uid }}').value = regState.value;
+            if (commState) commState.value = regState.value;
             document.getElementById('commAddrPincode_{{ $uid }}').value = document.getElementById('regAddrPincode_{{ $uid }}').value;
+            updateCommStateCode();
+            if (commCode && !commCode.value && regCode) commCode.value = regCode.value;
         }
         if (commBox) {
             commBox.style.opacity = same ? '0.65' : '1';
@@ -616,7 +635,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (sameCb && sameCb.checked) syncCommAddress();
         });
     });
-    regState?.addEventListener('change', function () {
+    regState.addEventListener('change', function () {
         if (sameCb && sameCb.checked) syncCommAddress();
     });
     syncCommAddress();
@@ -683,9 +702,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             }).catch(() => {});
     }
-    document.querySelectorAll('.sup-dup-watch').forEach(el => {
+    const supForm = dupBanner?.closest('form') || document;
+    supForm.querySelectorAll('.sup-dup-watch').forEach(el => {
         el.addEventListener('blur', checkDuplicates);
     });
-});
+})();
 </script>
-@endpush

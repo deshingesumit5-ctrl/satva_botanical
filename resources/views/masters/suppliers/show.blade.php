@@ -122,7 +122,7 @@
                                 {{ $regAddr?->city ?? $supplier->city }} {{ $regAddr?->district ? '(' . $regAddr->district . ')' : '' }}
                                 {{ ($regAddr?->pincode ?? $supplier->pincode) ? ' - ' . ($regAddr?->pincode ?? $supplier->pincode) : '' }}
                             </div>
-                            <div class="mt-2"><strong>State:</strong> {{ $regAddr?->state?->display_label ?? $supplier->stateMaster?->display_label ?? ($supplier->state ?: '-') }}</div>
+                            <div class="mt-2"><strong>State:</strong> {{ $regAddr?->state?->display_label ?? $supplier->stateMaster?->display_label ?? ($supplier->state ?: '-') }} @if($regAddr?->state_code ?? $supplier->stateMaster?->gst_state_code)<span class="badge bg-light text-dark border ms-1">Code: {{ $regAddr?->state_code ?? $supplier->stateMaster?->gst_state_code }}</span>@endif</div>
                             @if($regAddr?->landmark ?? $supplier->landmark)<div class="small text-muted">Landmark: {{ $regAddr?->landmark ?? $supplier->landmark }}</div>@endif
                         </div>
                     </div>
@@ -138,7 +138,7 @@
                                 <div>{{ $commAddr->address_line_1 }}</div>
                                 @if($commAddr->address_line_2)<div>{{ $commAddr->address_line_2 }}</div>@endif
                                 <div class="text-muted small mt-1">{{ $commAddr->city }} {{ $commAddr->pincode ? ' - ' . $commAddr->pincode : '' }}</div>
-                                <div class="mt-2"><strong>State:</strong> {{ $commAddr->state?->display_label ?? '-' }}</div>
+                                <div class="mt-2"><strong>State:</strong> {{ $commAddr->state?->display_label ?? '-' }} @if($commAddr->state_code ?? $commAddr->state?->gst_state_code)<span class="badge bg-light text-dark border ms-1">Code: {{ $commAddr->state_code ?? $commAddr->state?->gst_state_code }}</span>@endif</div>
                             @else
                                 <p class="text-muted mb-0">Same as Registered Address / Not separately specified.</p>
                             @endif

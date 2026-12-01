@@ -28,7 +28,7 @@
 
         <div class="row g-2">
             <div class="{{ $dir === 'sales' ? 'col-md-4' : 'col-md-6' }}">
-                <label class="form-label small fw-semibold mb-1">Company GST Registration *</label>
+                <label class="form-label small fw-semibold mb-1 required">Company GST Registration</label>
                 <select name="company_gst_registration_id" class="form-select form-select-sm gst-company-reg-select">
                     @if($companyRegs->isEmpty())
                         <option value="">No active Company GST Registration configured</option>
@@ -46,7 +46,7 @@
             </div>
 
             <div class="{{ $dir === 'sales' ? 'col-md-4' : 'col-md-6' }}">
-                <label class="form-label small fw-semibold mb-1">{{ $partyLabel ?? 'Partner' }} GST Registration *</label>
+                <label class="form-label small fw-semibold mb-1 required">{{ $partyLabel ?? 'Partner' }} GST Registration</label>
                 <select name="party_gst_registration_id" class="form-select form-select-sm gst-party-reg-select">
                     <option value="">Select {{ $partyLabel ?? 'Partner' }} GST Registration</option>
                 </select>
@@ -58,7 +58,7 @@
             @if($dir === 'sales')
                 <div class="col-md-4">
                     <div class="d-flex justify-content-between align-items-center">
-                        <label class="form-label small fw-semibold mb-1">Place of Supply State *</label>
+                        <label class="form-label small fw-semibold mb-1 required">Place of Supply State</label>
                         <div class="form-check mb-1">
                             <input class="form-check-input state-special-toggle" type="checkbox" id="{{ $widgetId }}_posSpecial"
                                 data-target-select="#{{ $widgetId }}_posSelect" {{ $isPosSpecial ? 'checked' : '' }}>

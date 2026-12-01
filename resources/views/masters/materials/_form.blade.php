@@ -212,9 +212,22 @@
 
         <div class="col-md-2 col-12" id="matGstRateWrap" style="{{ $currentGstApplicable ? '' : 'display:none;' }}">
             <label class="form-label required">GST Rate (%)</label>
-            <input type="number" step="0.01" min="0" max="100" name="gst_rate" id="matGstRateInput"
-                class="form-control @error('gst_rate') is-invalid @enderror"
-                value="{{ $currentGstRate }}" placeholder="e.g. 18">
+            @php
+                $gstOptions = ['0', '5', '10', '12', '18', '28'];
+                $normalizedGstRate = ($currentGstRate !== '' && $currentGstRate !== null)
+                    ? rtrim(rtrim(number_format((float) $currentGstRate, 2, '.', ''), '0'), '.')
+                    : '';
+                if ($normalizedGstRate !== '' && !in_array($normalizedGstRate, $gstOptions, true)) {
+                    $gstOptions[] = $normalizedGstRate;
+                    usort($gstOptions, fn($a, $b) => (float) $a <=> (float) $b);
+                }
+            @endphp
+            <select name="gst_rate" id="matGstRateInput" class="form-select @error('gst_rate') is-invalid @enderror">
+                <option value="">Select GST %</option>
+                @foreach($gstOptions as $rateOpt)
+                    <option value="{{ $rateOpt }}" {{ $normalizedGstRate === $rateOpt ? 'selected' : '' }}>{{ $rateOpt }}%</option>
+                @endforeach
+            </select>
             @error('gst_rate')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
 
@@ -316,6 +329,16 @@
             <span class="small fw-normal text-muted ms-1">(Posted to Inventory only upon Final Save)</span>
         </h6>
 
+        @php
+            $defaultInitQty = old('initial_stock_quantity', $initStock?->total_initial_quantity ?? '');
+            if (($defaultInitQty === '' || $defaultInitQty === null) && !empty($initRows)) {
+                $sumQty = collect($initRows)->sum(fn($r) => (float) ($r['quantity'] ?? 0));
+                $defaultInitQty = $sumQty > 0 ? $sumQty : '';
+            }
+            $formattedInitQty = ($defaultInitQty !== '' && $defaultInitQty !== null)
+                ? rtrim(rtrim(number_format((float) $defaultInitQty, 4, '.', ''), '0'), '.')
+                : '';
+        @endphp
         <div class="row g-3 mb-3">
             <div class="col-md-3 col-12">
                 <label class="form-label required">Is Initial Stock Available?</label>
@@ -327,6 +350,14 @@
             </div>
 
             <div class="col-md-3 col-12 init-stock-meta-field" style="{{ $currentInitAvailable ? '' : 'display:none;' }}">
+                <label class="form-label required">Available Stock Quantity (<span class="init-uom-hdr">{{ $uomCodeLabel }}</span>)</label>
+                <input type="number" step="0.0001" min="0.0001" name="initial_stock_quantity" id="matInitStockQtyInput"
+                    data-uom-qty class="form-control @error('initial_stock_quantity') is-invalid @enderror"
+                    value="{{ $formattedInitQty }}" placeholder="Enter available quantity">
+                @error('initial_stock_quantity')<div class="invalid-feedback">{{ $message }}</div>@enderror
+            </div>
+
+            <div class="col-md-3 col-12 init-stock-meta-field" style="{{ $currentInitAvailable ? '' : 'display:none;' }}">
                 <label class="form-label required">Initial Stock Date</label>
                 <input type="date" name="initial_stock_date" id="matInitStockDate"
                     class="form-control @error('initial_stock_date') is-invalid @enderror"
@@ -334,7 +365,7 @@
                 @error('initial_stock_date')<div class="invalid-feedback">{{ $message }}</div>@enderror
             </div>
 
-            <div class="col-md-6 col-12 init-stock-meta-field" style="{{ $currentInitAvailable ? '' : 'display:none;' }}">
+            <div class="col-md-3 col-12 init-stock-meta-field" style="{{ $currentInitAvailable ? '' : 'display:none;' }}">
                 <label class="form-label">Initial Stock Remarks</label>
                 <input type="text" name="initial_stock_remarks" class="form-control"
                     value="{{ old('initial_stock_remarks', $initStock?->remarks ?? '') }}"
@@ -363,8 +394,8 @@
                             <th style="min-width: 110px;">Ext. Lot No</th>
                             <th style="min-width: 125px;">Mfg Date</th>
                             <th style="min-width: 125px;">Expiry Date</th>
-                            <th style="min-width: 110px;">Qty (<span class="init-uom-hdr">{{ $uomCodeLabel }}</span>) *</th>
-                            <th style="min-width: 160px;">Warehouse *</th>
+                            <th style="min-width: 110px;">Qty (<span class="init-uom-hdr">{{ $uomCodeLabel }}</span>) <span class="text-danger">*</span></th>
+                            <th style="min-width: 160px;">Warehouse <span class="text-danger">*</span></th>
                             <th style="min-width: 170px;">Storage Location</th>
                             <th style="min-width: 130px;">QC Status</th>
                             <th style="width: 45px;" class="text-end"></th>
@@ -388,7 +419,7 @@
                                     <select name="initial_stock_rows[{{ $rIdx }}][warehouse_id]" class="form-select form-select-sm init-wh-select">
                                         <option value="">Select Warehouse</option>
                                         @foreach($warehouses as $wh)
-                                            <option value="{{ $wh->id }}" {{ (string) ($r['warehouse_id'] ?? '') === (string) $wh->id ? 'selected' : '' }}>{{ $wh->name }}</option>
+                                            <option value="{{ $wh->id }}" data-is-default="{{ $wh->is_default ? '1' : '0' }}" {{ (string) ($r['warehouse_id'] ?? '') === (string) $wh->id ? 'selected' : '' }}>{{ $wh->name }}</option>
                                         @endforeach
                                     </select>
                                 </td>
@@ -431,7 +462,7 @@
                 <select name="initial_stock_rows[__IDX__][warehouse_id]" class="form-select form-select-sm init-wh-select">
                     <option value="">Select Warehouse</option>
                     @foreach($warehouses as $wh)
-                        <option value="{{ $wh->id }}">{{ $wh->name }}</option>
+                        <option value="{{ $wh->id }}" data-is-default="{{ $wh->is_default ? '1' : '0' }}">{{ $wh->name }}</option>
                     @endforeach
                 </select>
             </td>
@@ -500,6 +531,7 @@
     const shelfDaysInp = document.getElementById('matShelfLifeDaysInput');
 
     const initAvailSel = document.getElementById('matInitStockAvailable');
+    const initQtyInp = document.getElementById('matInitStockQtyInput');
     const initSection = document.getElementById('initialStockMasterSection');
     const initGridWrap = document.getElementById('initStockAllocationGridWrap');
     const initTbody = document.getElementById('initStockTbody');
@@ -598,6 +630,9 @@
         document.querySelectorAll('.init-stock-meta-field').forEach(el => {
             el.style.display = availOn ? '' : 'none';
         });
+        if (initQtyInp) {
+            initQtyInp.required = availOn;
+        }
         if (initGridWrap) {
             initGridWrap.style.display = availOn ? '' : 'none';
         }
@@ -613,7 +648,44 @@
             const v = parseFloat(inp.value || '0');
             if (!isNaN(v) && v > 0) sum += v;
         });
-        initTotalEl.textContent = Number(sum.toFixed(4)).toString();
+        const formatted = Number(sum.toFixed(4)).toString();
+        initTotalEl.textContent = formatted;
+        if (initQtyInp && document.activeElement !== initQtyInp && sum > 0) {
+            initQtyInp.value = formatted;
+        }
+    }
+
+    function applyDefaultsToRow(row) {
+        if (!row) return;
+        const whSel = row.querySelector('.init-wh-select');
+        const qcSel = row.querySelector('.init-qc-select');
+        if (whSel && !whSel.value) {
+            const defOpt = whSel.querySelector('option[data-is-default="1"]')
+                || Array.from(whSel.options).find(o => o.value !== '');
+            if (defOpt) {
+                whSel.value = defOpt.value;
+                whSel.dispatchEvent(new Event('change'));
+            }
+        }
+        if (qcSel && !qcSel.value) {
+            qcSel.value = (qcChk && qcChk.checked) ? 'QC Pending' : 'Released';
+        }
+    }
+
+    function syncTopQtyToFirstRow() {
+        if (!initQtyInp || !initTbody) return;
+        const rows = initTbody.querySelectorAll('.init-stock-row');
+        if (rows.length === 0) {
+            addInitRow();
+        }
+        const firstRow = initTbody.querySelector('.init-stock-row');
+        if (!firstRow) return;
+        const rowQty = firstRow.querySelector('.init-qty-input');
+        if (rowQty && initTbody.querySelectorAll('.init-stock-row').length === 1) {
+            rowQty.value = initQtyInp.value;
+        }
+        applyDefaultsToRow(firstRow);
+        recalcInitTotal();
     }
 
     function bindInitRow(row) {
@@ -637,6 +709,8 @@
                     (info.locations || []).map(l => `<option value="${l.id}">${l.label}</option>`).join('');
                 if (prevLoc && locSel.querySelector(`option[value="${prevLoc}"]`)) {
                     locSel.value = prevLoc;
+                } else if (!prevLoc && locSel.options.length > 1) {
+                    locSel.selectedIndex = 1;
                 }
             } else {
                 locSel.classList.add('d-none');
@@ -678,6 +752,7 @@
         const row = tmp.firstElementChild;
         initTbody.appendChild(row);
         bindInitRow(row);
+        applyDefaultsToRow(row);
         syncUomLabel();
     }
 
@@ -691,6 +766,7 @@
     if (catSel) catSel.addEventListener('change', function () { applyCategoryDefaults(true); });
     if (invChk) invChk.addEventListener('change', syncInitStockVisibility);
     if (initAvailSel) initAvailSel.addEventListener('change', syncInitStockVisibility);
+    if (initQtyInp) initQtyInp.addEventListener('input', syncTopQtyToFirstRow);
     if (addInitBtn) addInitBtn.addEventListener('click', addInitRow);
     if (initTbody) initTbody.querySelectorAll('.init-stock-row').forEach(bindInitRow);
 

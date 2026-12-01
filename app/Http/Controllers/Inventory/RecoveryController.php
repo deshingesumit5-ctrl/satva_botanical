@@ -44,7 +44,10 @@ class RecoveryController extends Controller
         $recoveryLots = $query->latest()->paginate(15)->withQueryString();
         $activeBatches = Batch::latest()->get();
         $stages = Stage::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with('category')->where('status', 'Active')->orderBy('name')->get()
+            ->filter(fn($m) => $eligibility->canOutput($m) || (bool) $m->reusable_recoverable)
+            ->values();
         $warehouses = Warehouse::where('status', 'Active')->get();
 
         return view('inventory.recovery.index', compact('recoveryLots', 'activeBatches', 'stages', 'materials', 'warehouses'));
@@ -60,10 +63,16 @@ class RecoveryController extends Controller
             'recovery_date'   => 'required|date',
         ]);
         $validator->after(function ($v) use ($request) {
-            $uomId = $request->filled('material_id')
-                ? \App\Models\Material::where('id', $request->input('material_id'))->value('base_uom_id')
+            $mat = $request->filled('material_id')
+                ? \App\Models\Material::with('category')->find($request->input('material_id'))
                 : null;
-            $uomId = $uomId ?: \App\Models\Uom::where('uom_code', 'LTR')->value('id');
+            if ($mat) {
+                $eligibility = app(\App\Services\EligibilityService::class);
+                if (!$eligibility->canOutput($mat) && !$mat->reusable_recoverable) {
+                    $v->errors()->add('material_id', "Material '{$mat->name}' is not eligible for Production Output / Recovery.");
+                }
+            }
+            $uomId = $mat?->base_uom_id ?: \App\Models\Uom::where('uom_code', 'LTR')->value('id');
             \App\Rules\UomDecimalPrecision::check(
                 $request->input('generated_qty'),
                 $uomId,

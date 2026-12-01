@@ -1,3 +1,20 @@
+@if(request()->header('X-Sattva-Modal') === '1')
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'Dashboard') - Sattva Botanical</title>
+    @stack('styles')
+</head>
+<body>
+    <div class="main-content">
+        @yield('content')
+        @stack('scripts')
+    </div>
+</body>
+</html>
+@else
 <!DOCTYPE html>
 <html lang="en">
 
@@ -1309,3 +1326,4 @@
 </body>
 
 </html>
+@endif

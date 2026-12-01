@@ -73,8 +73,11 @@
                                 <td class="text-end text-success fw-semibold">{{ number_format($log->generated_count) }}</td>
                                 <td class="text-end {{ $log->failed_count > 0 ? 'text-danger fw-semibold' : 'text-muted' }}">{{ number_format($log->failed_count) }}</td>
                                 <td><span class="badge {{ $log->status === 'Completed' ? 'bg-success-subtle text-success-emphasis' : ($log->status === 'Preview' ? 'bg-info-subtle text-info-emphasis' : 'bg-warning-subtle text-warning-emphasis') }}">{{ $log->status }}</span></td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.bulk-locations.show', $log) }}" class="btn btn-sm btn-outline-secondary">Details</a>
+                                <td class="text-end text-nowrap">
+                                    <a href="{{ route('masters.bulk-locations.show', $log) }}" class="btn btn-sm btn-outline-secondary me-1" title="Details">Details</a>
+                                    <a href="{{ route('masters.bulk-locations.edit', $log) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
                                 </td>
                             </tr>
                         @empty

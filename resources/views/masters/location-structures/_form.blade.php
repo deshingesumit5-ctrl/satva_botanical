@@ -50,85 +50,100 @@
 
 <div class="card border mb-3">
     <div class="card-header bg-light d-flex justify-content-between align-items-center py-2">
-        <span class="fw-bold small text-uppercase">Storage Hierarchy Configuration Levels</span>
+        <span class="fw-bold small">Storage Hierarchy Configuration Levels</span>
         <button type="button" class="btn btn-sm btn-primary-sattva" id="addStructureLevelBtn">
             <i class="bi bi-plus-lg me-1"></i> Add Level
         </button>
     </div>
     <div class="table-responsive">
-        <table class="table table-sm align-middle mb-0">
-            <thead class="table-light small">
-                <tr>
-                    <th width="5%">Seq</th>
-                    <th width="16%">Location Type *</th>
-                    <th width="16%">Parent Level</th>
-                    <th width="9%">Children / Parent *</th>
-                    <th width="8%">Prefix *</th>
-                    <th width="13%">Format</th>
-                    <th width="7%">Start</th>
-                    <th width="6%">Digits</th>
-                    <th width="5%">Sep</th>
-                    <th width="8%">Inv Storage</th>
-                    <th width="7%">Expected / Sample</th>
-                    <th width="4%"></th>
-                </tr>
-            </thead>
+        <table class="table table-borderless align-middle mb-0">
             <tbody id="structureLevelsBody">
                 @foreach($rows as $i => $row)
                     <tr class="structure-level-row">
-                        <td><input type="number" name="levels[{{ $i }}][hierarchy_sequence]" class="form-control form-control-sm ls-seq" value="{{ $row['hierarchy_sequence'] ?? ($i + 1) }}" readonly></td>
-                        <td>
-                            <select name="levels[{{ $i }}][location_type_id]" class="form-select form-select-sm ls-type" required>
-                                <option value="">Select Type</option>
-                                @foreach($locationTypes as $lt)
-                                    <option value="{{ $lt->id }}"
-                                        data-prefix="{{ $lt->default_numbering_prefix }}"
-                                        data-digits="{{ $lt->default_digits }}"
-                                        data-format="{{ $lt->default_numbering_format }}"
-                                        data-separator="{{ $lt->default_separator }}"
-                                        data-allow-inv="{{ $lt->allow_inventory_storage ? '1' : '0' }}"
-                                        {{ (string) ($row['location_type_id'] ?? '') === (string) $lt->id ? 'selected' : '' }}>
-                                        {{ $lt->name }} ({{ $lt->code }})
-                                    </option>
-                                @endforeach
-                            </select>
-                        </td>
-                        <td>
-                            <select name="levels[{{ $i }}][parent_location_type_id]" class="form-select form-select-sm ls-parent">
-                                <option value="">Warehouse (Root)</option>
-                                @foreach($locationTypes->where('can_have_children', true) as $plt)
-                                    <option value="{{ $plt->id }}" {{ (string) ($row['parent_location_type_id'] ?? '') === (string) $plt->id ? 'selected' : '' }}>
-                                        {{ $plt->name }} ({{ $plt->code }})
-                                    </option>
-                                @endforeach
-                            </select>
-                        </td>
-                        <td><input type="number" min="1" name="levels[{{ $i }}][number_of_children]" class="form-control form-control-sm ls-children" value="{{ $row['number_of_children'] ?? 1 }}" required></td>
-                        <td><input type="text" maxlength="20" name="levels[{{ $i }}][location_code_prefix]" class="form-control form-control-sm ls-prefix" value="{{ $row['location_code_prefix'] ?? '' }}" placeholder="e.g. R" required></td>
-                        <td>
-                            <select name="levels[{{ $i }}][numbering_format]" class="form-select form-select-sm ls-format">
-                                @foreach(\App\Models\LocationType::NUMBERING_FORMATS as $fk => $fl)
-                                    <option value="{{ $fk }}" {{ ($row['numbering_format'] ?? 'NUMERIC_PADDED') === $fk ? 'selected' : '' }}>{{ $fl }}</option>
-                                @endforeach
-                            </select>
-                        </td>
-                        <td><input type="number" min="1" name="levels[{{ $i }}][starting_number]" class="form-control form-control-sm ls-start" value="{{ $row['starting_number'] ?? 1 }}" required></td>
-                        <td><input type="number" min="1" max="6" name="levels[{{ $i }}][number_of_digits]" class="form-control form-control-sm ls-digits" value="{{ $row['number_of_digits'] ?? 2 }}" required></td>
-                        <td><input type="text" maxlength="5" name="levels[{{ $i }}][separator]" class="form-control form-control-sm ls-sep" value="{{ $row['separator'] ?? '-' }}"></td>
-                        <td>
-                            <select name="levels[{{ $i }}][allow_inventory_storage]" class="form-select form-select-sm ls-inv-storage">
-                                <option value="1" {{ (string) ($row['allow_inventory_storage'] ?? '1') === '1' ? 'selected' : '' }}>Yes</option>
-                                <option value="0" {{ (string) ($row['allow_inventory_storage'] ?? '1') === '0' ? 'selected' : '' }}>No</option>
-                            </select>
-                        </td>
-                        <td class="small">
-                            <span class="badge bg-success-subtle text-success-emphasis ls-expected-badge">{{ number_format((int) ($row['expected_count'] ?? 0)) }}</span>
-                            <div class="text-muted ls-sample-code" style="font-size: 0.7rem;">-</div>
-                        </td>
-                        <td>
-                            <button type="button" class="btn btn-sm btn-icon btn-outline-danger ls-remove-row" title="Remove Level">
-                                <i class="bi bi-x-lg"></i>
-                            </button>
+                        <td class="p-3 border-bottom">
+                            <div class="row g-2 align-items-end mb-2">
+                                <div class="col-md-1 col-4">
+                                    <label class="form-label small mb-1">Seq</label>
+                                    <input type="number" name="levels[{{ $i }}][hierarchy_sequence]" class="form-control form-control-sm ls-seq" value="{{ $row['hierarchy_sequence'] ?? ($i + 1) }}" readonly>
+                                </div>
+                                <div class="col-md-4 col-8">
+                                    <label class="form-label small required mb-1">Location Type</label>
+                                    <select name="levels[{{ $i }}][location_type_id]" class="form-select form-select-sm ls-type" required>
+                                        <option value="">Select Type</option>
+                                        @foreach($locationTypes as $lt)
+                                            <option value="{{ $lt->id }}"
+                                                data-prefix="{{ $lt->default_numbering_prefix }}"
+                                                data-digits="{{ $lt->default_digits }}"
+                                                data-format="{{ $lt->default_numbering_format }}"
+                                                data-separator="{{ $lt->default_separator }}"
+                                                data-allow-inv="{{ $lt->allow_inventory_storage ? '1' : '0' }}"
+                                                {{ (string) ($row['location_type_id'] ?? '') === (string) $lt->id ? 'selected' : '' }}>
+                                                {{ $lt->name }} ({{ $lt->code }})
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-4 col-8">
+                                    <label class="form-label small mb-1">Parent Level</label>
+                                    <select name="levels[{{ $i }}][parent_location_type_id]" class="form-select form-select-sm ls-parent">
+                                        <option value="">Warehouse (Root)</option>
+                                        @foreach($locationTypes->where('can_have_children', true) as $plt)
+                                            <option value="{{ $plt->id }}" {{ (string) ($row['parent_location_type_id'] ?? '') === (string) $plt->id ? 'selected' : '' }}>
+                                                {{ $plt->name }} ({{ $plt->code }})
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-2 col-3">
+                                    <label class="form-label small required mb-1">Children / Parent</label>
+                                    <input type="number" min="1" name="levels[{{ $i }}][number_of_children]" class="form-control form-control-sm ls-children" value="{{ $row['number_of_children'] ?? 1 }}" required>
+                                </div>
+                                <div class="col-md-1 col-1 text-end">
+                                    <button type="button" class="btn btn-sm btn-icon btn-outline-danger ls-remove-row" title="Remove Level">
+                                        <i class="bi bi-x-lg"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="row g-2 align-items-end pt-2 border-top border-light-subtle">
+                                <div class="col-md-2 col-6">
+                                    <label class="form-label small required mb-1">Prefix</label>
+                                    <input type="text" maxlength="20" name="levels[{{ $i }}][location_code_prefix]" class="form-control form-control-sm ls-prefix" value="{{ $row['location_code_prefix'] ?? '' }}" placeholder="e.g. R" required>
+                                </div>
+                                <div class="col-md-3 col-6">
+                                    <label class="form-label small mb-1">Format</label>
+                                    <select name="levels[{{ $i }}][numbering_format]" class="form-select form-select-sm ls-format">
+                                        @foreach(\App\Models\LocationType::NUMBERING_FORMATS as $fk => $fl)
+                                            <option value="{{ $fk }}" {{ ($row['numbering_format'] ?? 'NUMERIC_PADDED') === $fk ? 'selected' : '' }}>{{ $fl }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-1 col-4">
+                                    <label class="form-label small mb-1">Start</label>
+                                    <input type="number" min="1" name="levels[{{ $i }}][starting_number]" class="form-control form-control-sm ls-start" value="{{ $row['starting_number'] ?? 1 }}" required>
+                                </div>
+                                <div class="col-md-1 col-4">
+                                    <label class="form-label small mb-1">Digits</label>
+                                    <input type="number" min="1" max="6" name="levels[{{ $i }}][number_of_digits]" class="form-control form-control-sm ls-digits" value="{{ $row['number_of_digits'] ?? 2 }}" required>
+                                </div>
+                                <div class="col-md-1 col-4">
+                                    <label class="form-label small mb-1">Sep</label>
+                                    <input type="text" maxlength="5" name="levels[{{ $i }}][separator]" class="form-control form-control-sm ls-sep" value="{{ $row['separator'] ?? '-' }}">
+                                </div>
+                                <div class="col-md-2 col-6">
+                                    <label class="form-label small mb-1">Inv Storage</label>
+                                    <select name="levels[{{ $i }}][allow_inventory_storage]" class="form-select form-select-sm ls-inv-storage">
+                                        <option value="1" {{ (string) ($row['allow_inventory_storage'] ?? '1') === '1' ? 'selected' : '' }}>Yes</option>
+                                        <option value="0" {{ (string) ($row['allow_inventory_storage'] ?? '1') === '0' ? 'selected' : '' }}>No</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2 col-6">
+                                    <label class="form-label small mb-1">Expected / Sample</label>
+                                    <div class="d-flex align-items-center gap-2 small">
+                                        <span class="badge bg-success-subtle text-success-emphasis ls-expected-badge">{{ number_format((int) ($row['expected_count'] ?? 0)) }}</span>
+                                        <div class="text-muted ls-sample-code text-truncate" style="font-size: 0.72rem;">-</div>
+                                    </div>
+                                </div>
+                            </div>
                         </td>
                     </tr>
                 @endforeach
@@ -148,53 +163,86 @@
 
 <template id="structureLevelRowTemplate">
     <tr class="structure-level-row">
-        <td><input type="number" name="levels[__IDX__][hierarchy_sequence]" class="form-control form-control-sm ls-seq" value="1" readonly></td>
-        <td>
-            <select name="levels[__IDX__][location_type_id]" class="form-select form-select-sm ls-type" required>
-                <option value="">Select Type</option>
-                @foreach($locationTypes as $lt)
-                    <option value="{{ $lt->id }}"
-                        data-prefix="{{ $lt->default_numbering_prefix }}"
-                        data-digits="{{ $lt->default_digits }}"
-                        data-format="{{ $lt->default_numbering_format }}"
-                        data-separator="{{ $lt->default_separator }}"
-                        data-allow-inv="{{ $lt->allow_inventory_storage ? '1' : '0' }}">
-                        {{ $lt->name }} ({{ $lt->code }})
-                    </option>
-                @endforeach
-            </select>
+        <td class="p-3 border-bottom">
+            <div class="row g-2 align-items-end mb-2">
+                <div class="col-md-1 col-4">
+                    <label class="form-label small mb-1">Seq</label>
+                    <input type="number" name="levels[__IDX__][hierarchy_sequence]" class="form-control form-control-sm ls-seq" value="1" readonly>
+                </div>
+                <div class="col-md-4 col-8">
+                    <label class="form-label small required mb-1">Location Type</label>
+                    <select name="levels[__IDX__][location_type_id]" class="form-select form-select-sm ls-type" required>
+                        <option value="">Select Type</option>
+                        @foreach($locationTypes as $lt)
+                            <option value="{{ $lt->id }}"
+                                data-prefix="{{ $lt->default_numbering_prefix }}"
+                                data-digits="{{ $lt->default_digits }}"
+                                data-format="{{ $lt->default_numbering_format }}"
+                                data-separator="{{ $lt->default_separator }}"
+                                data-allow-inv="{{ $lt->allow_inventory_storage ? '1' : '0' }}">
+                                {{ $lt->name }} ({{ $lt->code }})
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-4 col-8">
+                    <label class="form-label small mb-1">Parent Level</label>
+                    <select name="levels[__IDX__][parent_location_type_id]" class="form-select form-select-sm ls-parent">
+                        <option value="">Warehouse (Root)</option>
+                        @foreach($locationTypes->where('can_have_children', true) as $plt)
+                            <option value="{{ $plt->id }}">{{ $plt->name }} ({{ $plt->code }})</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2 col-3">
+                    <label class="form-label small required mb-1">Children / Parent</label>
+                    <input type="number" min="1" name="levels[__IDX__][number_of_children]" class="form-control form-control-sm ls-children" value="1" required>
+                </div>
+                <div class="col-md-1 col-1 text-end">
+                    <button type="button" class="btn btn-sm btn-icon btn-outline-danger ls-remove-row" title="Remove Level"><i class="bi bi-x-lg"></i></button>
+                </div>
+            </div>
+            <div class="row g-2 align-items-end pt-2 border-top border-light-subtle">
+                <div class="col-md-2 col-6">
+                    <label class="form-label small required mb-1">Prefix</label>
+                    <input type="text" maxlength="20" name="levels[__IDX__][location_code_prefix]" class="form-control form-control-sm ls-prefix" placeholder="Prefix" required>
+                </div>
+                <div class="col-md-3 col-6">
+                    <label class="form-label small mb-1">Format</label>
+                    <select name="levels[__IDX__][numbering_format]" class="form-select form-select-sm ls-format">
+                        @foreach(\App\Models\LocationType::NUMBERING_FORMATS as $fk => $fl)
+                            <option value="{{ $fk }}">{{ $fl }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-1 col-4">
+                    <label class="form-label small mb-1">Start</label>
+                    <input type="number" min="1" name="levels[__IDX__][starting_number]" class="form-control form-control-sm ls-start" value="1" required>
+                </div>
+                <div class="col-md-1 col-4">
+                    <label class="form-label small mb-1">Digits</label>
+                    <input type="number" min="1" max="6" name="levels[__IDX__][number_of_digits]" class="form-control form-control-sm ls-digits" value="2" required>
+                </div>
+                <div class="col-md-1 col-4">
+                    <label class="form-label small mb-1">Sep</label>
+                    <input type="text" maxlength="5" name="levels[__IDX__][separator]" class="form-control form-control-sm ls-sep" value="-">
+                </div>
+                <div class="col-md-2 col-6">
+                    <label class="form-label small mb-1">Inv Storage</label>
+                    <select name="levels[__IDX__][allow_inventory_storage]" class="form-select form-select-sm ls-inv-storage">
+                        <option value="1">Yes</option>
+                        <option value="0">No</option>
+                    </select>
+                </div>
+                <div class="col-md-2 col-6">
+                    <label class="form-label small mb-1">Expected / Sample</label>
+                    <div class="d-flex align-items-center gap-2 small">
+                        <span class="badge bg-success-subtle text-success-emphasis ls-expected-badge">0</span>
+                        <div class="text-muted ls-sample-code text-truncate" style="font-size: 0.72rem;">-</div>
+                    </div>
+                </div>
+            </div>
         </td>
-        <td>
-            <select name="levels[__IDX__][parent_location_type_id]" class="form-select form-select-sm ls-parent">
-                <option value="">Warehouse (Root)</option>
-                @foreach($locationTypes->where('can_have_children', true) as $plt)
-                    <option value="{{ $plt->id }}">{{ $plt->name }} ({{ $plt->code }})</option>
-                @endforeach
-            </select>
-        </td>
-        <td><input type="number" min="1" name="levels[__IDX__][number_of_children]" class="form-control form-control-sm ls-children" value="1" required></td>
-        <td><input type="text" maxlength="20" name="levels[__IDX__][location_code_prefix]" class="form-control form-control-sm ls-prefix" placeholder="Prefix" required></td>
-        <td>
-            <select name="levels[__IDX__][numbering_format]" class="form-select form-select-sm ls-format">
-                @foreach(\App\Models\LocationType::NUMBERING_FORMATS as $fk => $fl)
-                    <option value="{{ $fk }}">{{ $fl }}</option>
-                @endforeach
-            </select>
-        </td>
-        <td><input type="number" min="1" name="levels[__IDX__][starting_number]" class="form-control form-control-sm ls-start" value="1" required></td>
-        <td><input type="number" min="1" max="6" name="levels[__IDX__][number_of_digits]" class="form-control form-control-sm ls-digits" value="2" required></td>
-        <td><input type="text" maxlength="5" name="levels[__IDX__][separator]" class="form-control form-control-sm ls-sep" value="-"></td>
-        <td>
-            <select name="levels[__IDX__][allow_inventory_storage]" class="form-select form-select-sm ls-inv-storage">
-                <option value="1">Yes</option>
-                <option value="0">No</option>
-            </select>
-        </td>
-        <td class="small">
-            <span class="badge bg-success-subtle text-success-emphasis ls-expected-badge">0</span>
-            <div class="text-muted ls-sample-code" style="font-size: 0.7rem;">-</div>
-        </td>
-        <td><button type="button" class="btn btn-sm btn-icon btn-outline-danger ls-remove-row" title="Remove Level"><i class="bi bi-x-lg"></i></button></td>
     </tr>
 </template>
 

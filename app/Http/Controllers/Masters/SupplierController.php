@@ -107,7 +107,10 @@ class SupplierController extends Controller
     public function create()
     {
         $states = StateMaster::dropdownOptions(null, true);
-        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with('category')->where('status', 'Active')->orderBy('name')->get()
+            ->filter(fn($m) => $eligibility->canPurchase($m))
+            ->values();
         $products = Product::where('status', 'Active')->orderBy('name')->get();
         $supplierTypes = SystemSetting::supplierTypes();
         $businessTypes = SystemSetting::businessTypes();
@@ -223,7 +226,16 @@ class SupplierController extends Controller
             return $supplier;
         });
 
-        return redirect()->route('masters.suppliers.index')->with('success', "Supplier '{$supplier->name}' ({$supplier->code}) saved with status '{$supplier->supplier_status}'.");
+        $msg = "Supplier '{$supplier->name}' ({$supplier->code}) saved with status '{$supplier->supplier_status}'.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.suppliers.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.suppliers.index')->with('success', $msg);
     }
 
     public function show(Supplier $supplier)
@@ -300,7 +312,11 @@ class SupplierController extends Controller
     {
         $supplier->load(['items', 'stateMaster', 'gstRegistrations.state', 'addresses.state', 'bankDetails', 'commercialTerms', 'documents']);
         $states = StateMaster::dropdownOptions($supplier->state_id, true);
-        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $existingMaterialIds = $supplier->items->pluck('material_id')->filter()->all();
+        $materials = Material::with('category')->where('status', 'Active')->orderBy('name')->get()
+            ->filter(fn($m) => in_array($m->id, $existingMaterialIds, true) || $eligibility->canPurchase($m))
+            ->values();
         $products = Product::where('status', 'Active')->orderBy('name')->get();
         $supplierTypes = SystemSetting::supplierTypes();
         $businessTypes = SystemSetting::businessTypes();
@@ -413,7 +429,16 @@ class SupplierController extends Controller
             AuditService::log('masters', $supplier->code, 'update', $old, $supplier->fresh(['items', 'gstRegistrations', 'addresses', 'commercialTerms'])->toArray(), 'Updated supplier');
         });
 
-        return redirect()->route('masters.suppliers.index')->with('success', "Supplier '{$supplier->name}' updated successfully.");
+        $msg = "Supplier '{$supplier->name}' updated successfully.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.suppliers.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.suppliers.index')->with('success', $msg);
     }
 
     public function destroy(Supplier $supplier)

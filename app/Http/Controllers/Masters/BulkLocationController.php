@@ -48,9 +48,9 @@ class BulkLocationController extends Controller
         return view('masters.bulk-locations.create', compact('warehouses', 'selectedWhId'));
     }
 
-    public function store(Request $request)
+    protected function previewValidationRules(): array
     {
-        $validated = $request->validate([
+        return [
             'warehouse_id'              => 'required|exists:warehouses,id',
             'structure_id'              => 'required|exists:warehouse_location_structures,id',
             'generation_type'           => 'required|in:Initial,Incremental',
@@ -59,7 +59,12 @@ class BulkLocationController extends Controller
             'additional_count'          => 'nullable|integer|min:1',
             'remarks'                   => 'nullable|string|max:1000',
             'action_mode'               => 'nullable|in:preview,start',
-        ]);
+        ];
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate($this->previewValidationRules());
 
         $log = $this->bulkService->createPreview($validated, auth()->user());
 
@@ -94,6 +99,53 @@ class BulkLocationController extends Controller
         $log = $bulkLocation;
 
         return view('masters.bulk-locations.show', compact('log'));
+    }
+
+    public function edit(LocationGenerationLog $bulkLocation)
+    {
+        $log = $bulkLocation->load(['warehouse', 'structure.activeDetails.locationType', 'targetParentLocation', 'targetLocationType']);
+        $warehouses = Warehouse::where('status', 'Active')
+            ->where('detailed_location_tracking', true)
+            ->orderBy('name')
+            ->get();
+
+        $isPreviewEditable = in_array($log->status, ['Draft', 'Preview'], true);
+        $selectedWhId = old('warehouse_id', $log->warehouse_id);
+
+        return view('masters.bulk-locations.edit', compact('log', 'warehouses', 'selectedWhId', 'isPreviewEditable'));
+    }
+
+    public function update(Request $request, LocationGenerationLog $bulkLocation)
+    {
+        $isPreviewEditable = in_array($bulkLocation->status, ['Draft', 'Preview'], true);
+
+        if ($isPreviewEditable) {
+            $validated = $request->validate($this->previewValidationRules());
+            $log = $this->bulkService->updatePreview($bulkLocation, $validated, auth()->user());
+
+            if ($request->input('action_mode') === 'start') {
+                $log = $this->bulkService->startGeneration($log);
+                $msg = "Generation '{$log->generation_code}' updated and initiated ({$log->status}).";
+            } else {
+                $msg = "Generation preview '{$log->generation_code}' updated (" . number_format($log->expected_count) . " expected locations).";
+            }
+        } else {
+            $validated = $request->validate([
+                'remarks' => 'nullable|string|max:1000',
+            ]);
+            $log = $this->bulkService->updatePreview($bulkLocation, $validated, auth()->user());
+            $msg = "Generation '{$log->generation_code}' updated successfully.";
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.bulk-locations.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.bulk-locations.index')->with('success', $msg);
     }
 
     public function start(LocationGenerationLog $bulkLocation)

@@ -141,9 +141,7 @@
                     <h5 class="modal-title fw-bold">View State Master</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body" id="viewStateModalBody">
-                    <div class="text-center py-4 text-muted">Loading...</div>
-                </div>
+                <div class="modal-body" id="viewStateModalBody"></div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
@@ -155,8 +153,7 @@
         function openStateViewModal(url) {
             const modalEl = document.getElementById('viewStateModal');
             const bodyEl = document.getElementById('viewStateModalBody');
-            bodyEl.innerHTML = '<div class="text-center py-4 text-muted">Loading...</div>';
-            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 
             fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json())
@@ -197,9 +194,11 @@
                             </table>
                         </div>
                     `;
+                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load state details.</div>';
+                    modal.show();
                 });
         }
     </script>

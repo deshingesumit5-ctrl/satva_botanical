@@ -172,6 +172,13 @@ class MaterialFinalizationService
             $newStatus = $data['status'] ?? $locked->status;
             $newMatStatus = ($newStatus === 'Inactive') ? Material::STATUS_INACTIVE : Material::STATUS_FINALIZED;
 
+            $catPurchase = $category ? (bool) $category->purchase_applicable : true;
+            $catConsume = $category ? (bool) $category->production_consumption_applicable : true;
+            $catOutput = $category ? (bool) $category->production_output_applicable : false;
+            $catInventory = $category ? (bool) $category->inventory_applicable : true;
+            $catSales = $category ? (bool) $category->sales_applicable : false;
+            $catQc = $category ? (bool) $category->qc_applicable : true;
+
             $locked->update([
                 'name'                              => trim((string) ($data['name'] ?? $locked->name)),
                 'category_id'                       => $category?->id ?? $locked->category_id,
@@ -179,13 +186,13 @@ class MaterialFinalizationService
                 'specification'                     => $data['specification'] ?? $locked->specification,
                 'material_type'                     => $data['material_type'] ?? $locked->material_type,
                 'grade'                             => $data['grade'] ?? $locked->grade,
-                'purchase_applicable'               => array_key_exists('purchase_applicable', $data) ? (bool) $data['purchase_applicable'] : $locked->purchase_applicable,
-                'production_consumption_applicable' => array_key_exists('production_consumption_applicable', $data) ? (bool) $data['production_consumption_applicable'] : $locked->production_consumption_applicable,
-                'production_output_applicable'      => array_key_exists('production_output_applicable', $data) ? (bool) $data['production_output_applicable'] : $locked->production_output_applicable,
-                'inventory_applicable'              => $hasDeps ? $locked->inventory_applicable : (array_key_exists('inventory_applicable', $data) ? (bool) $data['inventory_applicable'] : $locked->inventory_applicable),
-                'sales_applicable'                  => array_key_exists('sales_applicable', $data) ? (bool) $data['sales_applicable'] : $locked->sales_applicable,
+                'purchase_applicable'               => $catPurchase && (array_key_exists('purchase_applicable', $data) ? (bool) $data['purchase_applicable'] : (bool) $locked->purchase_applicable),
+                'production_consumption_applicable' => $catConsume && (array_key_exists('production_consumption_applicable', $data) ? (bool) $data['production_consumption_applicable'] : (bool) $locked->production_consumption_applicable),
+                'production_output_applicable'      => $catOutput && (array_key_exists('production_output_applicable', $data) ? (bool) $data['production_output_applicable'] : (bool) $locked->production_output_applicable),
+                'inventory_applicable'              => $hasDeps ? $locked->inventory_applicable : ($catInventory && (array_key_exists('inventory_applicable', $data) ? (bool) $data['inventory_applicable'] : (bool) $locked->inventory_applicable)),
+                'sales_applicable'                  => $catSales && (array_key_exists('sales_applicable', $data) ? (bool) $data['sales_applicable'] : (bool) $locked->sales_applicable),
                 'reusable_recoverable'              => array_key_exists('reusable_recoverable', $data) ? (bool) $data['reusable_recoverable'] : $locked->reusable_recoverable,
-                'qc_required'                       => $hasDeps ? $locked->qc_required : (array_key_exists('qc_required', $data) ? (bool) $data['qc_required'] : $locked->qc_required),
+                'qc_required'                       => $hasDeps ? $locked->qc_required : ($catQc && (array_key_exists('qc_required', $data) ? (bool) $data['qc_required'] : (bool) $locked->qc_required)),
                 'is_hazardous'                      => array_key_exists('is_hazardous', $data) ? (bool) $data['is_hazardous'] : $locked->is_hazardous,
                 'shelf_life_applicable'             => $shelfLifeApplicable,
                 'shelf_life_days'                   => $shelfLifeDays,
@@ -263,9 +270,9 @@ class MaterialFinalizationService
         $cessApplicable = $gstApplicable && (bool) ($data['cess_applicable'] ?? false);
         $cessRate = $cessApplicable && isset($data['cess_rate']) && $data['cess_rate'] !== '' ? (float) $data['cess_rate'] : null;
 
-        $invApplicable = array_key_exists('inventory_applicable', $data)
+        $invApplicable = (bool) $category->inventory_applicable && (array_key_exists('inventory_applicable', $data)
             ? (bool) $data['inventory_applicable']
-            : (bool) $category->inventory_applicable;
+            : (bool) $category->inventory_applicable);
 
         $qcRequired = $category->qc_applicable
             ? (array_key_exists('qc_required', $data) ? (bool) $data['qc_required'] : (bool) $category->qc_applicable)
@@ -283,11 +290,11 @@ class MaterialFinalizationService
             'base_uom_id'                       => $uom->id,
             'alternate_uom_id'                  => $data['alternate_uom_id'] ?? null,
             'conversion_factor'                 => $data['conversion_factor'] ?? null,
-            'purchase_applicable'               => array_key_exists('purchase_applicable', $data) ? (bool) $data['purchase_applicable'] : (bool) $category->purchase_applicable,
-            'production_consumption_applicable' => array_key_exists('production_consumption_applicable', $data) ? (bool) $data['production_consumption_applicable'] : (bool) $category->production_consumption_applicable,
-            'production_output_applicable'      => array_key_exists('production_output_applicable', $data) ? (bool) $data['production_output_applicable'] : (bool) $category->production_output_applicable,
+            'purchase_applicable'               => (bool) $category->purchase_applicable && (array_key_exists('purchase_applicable', $data) ? (bool) $data['purchase_applicable'] : (bool) $category->purchase_applicable),
+            'production_consumption_applicable' => (bool) $category->production_consumption_applicable && (array_key_exists('production_consumption_applicable', $data) ? (bool) $data['production_consumption_applicable'] : (bool) $category->production_consumption_applicable),
+            'production_output_applicable'      => (bool) $category->production_output_applicable && (array_key_exists('production_output_applicable', $data) ? (bool) $data['production_output_applicable'] : (bool) $category->production_output_applicable),
             'inventory_applicable'              => $invApplicable,
-            'sales_applicable'                  => array_key_exists('sales_applicable', $data) ? (bool) $data['sales_applicable'] : (bool) $category->sales_applicable,
+            'sales_applicable'                  => (bool) $category->sales_applicable && (array_key_exists('sales_applicable', $data) ? (bool) $data['sales_applicable'] : (bool) $category->sales_applicable),
             'reusable_recoverable'              => (bool) ($data['reusable_recoverable'] ?? false),
             'qc_required'                       => $qcRequired,
             'lot_tracking'                      => array_key_exists('lot_tracking', $data) ? (bool) $data['lot_tracking'] : $invApplicable,
@@ -339,6 +346,29 @@ class MaterialFinalizationService
                 !empty($row['lot_number'])
             );
         }));
+
+        if (empty($rows) && isset($data['initial_stock_quantity']) && (float) $data['initial_stock_quantity'] > 0) {
+            $defaultWh = Warehouse::where('status', 'Active')
+                ->orderByDesc('is_default')
+                ->orderBy('id')
+                ->first();
+            if ($defaultWh) {
+                $defaultLocId = $defaultWh->supportsDetailedLocationTracking()
+                    ? StorageLocation::where('warehouse_id', $defaultWh->id)
+                        ->where('status', 'Active')
+                        ->where('allow_inventory_storage', true)
+                        ->orderBy('id')
+                        ->value('id')
+                    : null;
+                $rows[] = [
+                    'lot_number'          => 'INIT-' . ($material->material_code ?: $material->id),
+                    'warehouse_id'        => $defaultWh->id,
+                    'storage_location_id' => $defaultLocId,
+                    'quantity'            => (float) $data['initial_stock_quantity'],
+                    'qc_status'           => $material->qc_required ? 'QC Pending' : 'Released',
+                ];
+            }
+        }
 
         $totalQty = 0.0;
         foreach ($rows as $row) {

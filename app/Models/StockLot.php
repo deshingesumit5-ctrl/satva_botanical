@@ -34,6 +34,35 @@ class StockLot extends Model
         return $this->belongsTo(Warehouse::class);
     }
 
+    /**
+     * Sum active, non-expired, non-rejected/non-hold available stock grouped by material_id.
+     */
+    public static function availableStockByMaterial(array $materialIds = []): array
+    {
+        $query = static::query()
+            ->whereNotNull('material_id')
+            ->where('status', 'Active')
+            ->where('available_qty', '>', 0)
+            ->where(function ($q) {
+                $q->whereNull('qc_status')
+                    ->orWhereNotIn('qc_status', ['QC Hold', 'QC Rejected']);
+            })
+            ->where(function ($q) {
+                $q->whereNull('expiry_date')
+                    ->orWhereDate('expiry_date', '>=', now()->toDateString());
+            });
+
+        if (!empty($materialIds)) {
+            $query->whereIn('material_id', $materialIds);
+        }
+
+        return $query->selectRaw('material_id, COALESCE(SUM(available_qty), 0) as total_qty')
+            ->groupBy('material_id')
+            ->pluck('total_qty', 'material_id')
+            ->map(fn($v) => (float) $v)
+            ->all();
+    }
+
     public function storageLocation()
     {
         return $this->belongsTo(StorageLocation::class);

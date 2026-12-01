@@ -88,7 +88,7 @@
 
     <div class="col-12 mt-2">
         <hr class="my-1">
-        <h6 class="fw-bold text-dark mt-2 mb-0 small text-uppercase">Address & Contact Details</h6>
+        <h6 class="fw-bold text-dark mt-2 mb-0 small">Address & Contact Details</h6>
     </div>
 
     <div class="col-md-6">
@@ -143,7 +143,7 @@
 
     <div class="col-12 mt-2">
         <hr class="my-1">
-        <h6 class="fw-bold text-dark mt-2 mb-0 small text-uppercase">Tracking & Storage Configuration</h6>
+        <h6 class="fw-bold text-dark mt-2 mb-0 small">Tracking & Storage Configuration</h6>
     </div>
 
     <div class="col-md-4">

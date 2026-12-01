@@ -145,10 +145,15 @@
                             </div>
                         </td>
                         <td data-label="Initial Stock" class="small">
+                            @php
+                                $initQtyBadge = $mat->initialStock && (float) $mat->initialStock->total_initial_quantity > 0
+                                    ? ' (' . rtrim(rtrim(number_format((float) $mat->initialStock->total_initial_quantity, 4, '.', ''), '0'), '.') . ' ' . ($mat->baseUom->uom_code ?? '') . ')'
+                                    : '';
+                            @endphp
                             @if($mat->initial_stock_posted)
-                                <span class="badge bg-success-subtle text-success border">Posted</span>
+                                <span class="badge bg-success-subtle text-success border">Posted{{ $initQtyBadge }}</span>
                             @elseif($mat->initial_stock_available)
-                                <span class="badge bg-warning-subtle text-warning-emphasis border">Configured (Draft)</span>
+                                <span class="badge bg-warning-subtle text-warning-emphasis border">Configured (Draft){{ $initQtyBadge }}</span>
                             @else
                                 <span class="text-muted">No</span>
                             @endif

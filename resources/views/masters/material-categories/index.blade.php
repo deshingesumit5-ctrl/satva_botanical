@@ -148,9 +148,7 @@
                     <h5 class="modal-title fw-bold">View Material Category</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body" id="viewMaterialCategoryModalBody">
-                    <div class="text-center py-4 text-muted">Loading...</div>
-                </div>
+                <div class="modal-body" id="viewMaterialCategoryModalBody"></div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
@@ -162,8 +160,7 @@
         function openMaterialCategoryViewModal(url) {
             const modalEl = document.getElementById('viewMaterialCategoryModal');
             const bodyEl = document.getElementById('viewMaterialCategoryModalBody');
-            bodyEl.innerHTML = '<div class="text-center py-4 text-muted">Loading...</div>';
-            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 
             const badge = (val) => val
                 ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Yes</span>'
@@ -194,9 +191,11 @@
                         </div>
                         <div><small class="text-muted d-block">Usage Status</small>${usageItems || '<span class="text-muted small">Not referenced by any record</span>'}</div>
                     `;
+                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load category details.</div>';
+                    modal.show();
                 });
         }
     </script>

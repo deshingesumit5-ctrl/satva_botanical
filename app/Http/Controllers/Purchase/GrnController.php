@@ -62,7 +62,13 @@ class GrnController extends Controller
         $plants = Plant::where('status', 'Active')->get();
         $warehouses = Warehouse::where('status', 'Active')->whereIn('type', ['Raw Material', 'Chemical'])->get();
         $locations = StorageLocation::where('status', 'Active')->get();
-        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with(['category', 'baseUom'])
+            ->where('status', 'Active')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn($m) => $eligibility->canPurchase($m))
+            ->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
         $approvedPos = PurchaseOrder::where('status', 'Approved')->with('items.material')->get();
 
@@ -110,6 +116,19 @@ class GrnController extends Controller
             $items = (array) $request->input('items', []);
             \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'received_qty', 'uom_id');
             \App\Rules\UomDecimalPrecision::validateLines($v, $items, 'items', 'received_quantity', 'uom_id');
+            if (!$request->filled('purchase_order_id')) {
+                $eligibility = app(\App\Services\EligibilityService::class);
+                $mats = Material::with('category')->whereIn('id', collect($items)->pluck('material_id')->filter())->get()->keyBy('id');
+                foreach ($items as $idx => $row) {
+                    if (!empty($row['po_item_id']) || !empty($row['purchase_order_item_id'])) {
+                        continue;
+                    }
+                    $mat = isset($row['material_id']) ? $mats->get($row['material_id']) : null;
+                    if ($mat && !$eligibility->canPurchase($mat)) {
+                        $v->errors()->add("items.{$idx}.material_id", "Material '{$mat->name}' is not eligible for Purchase / GRN.");
+                    }
+                }
+            }
         });
         $validated = $validator->validate();
 

@@ -23,7 +23,10 @@ class InventoryLocationMappingController extends Controller
     {
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
         $categories = MaterialCategory::orderBy('name')->get();
-        $materials = Material::finalized()->orderBy('name')->get(['id', 'material_code', 'name']);
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with('category')->finalized()->orderBy('name')->get(['id', 'material_code', 'name', 'category_id', 'inventory_applicable', 'lot_tracking', 'material_status'])
+            ->filter(fn($m) => $eligibility->isInventoryItem($m))
+            ->values();
 
         $query = InventoryLocationBalance::with([
             'material.baseUom',

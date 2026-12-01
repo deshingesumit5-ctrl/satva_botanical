@@ -50,7 +50,8 @@ class StockTransferController extends Controller
             ->orderBy('location_code')
             ->get(['id', 'warehouse_id', 'location_code', 'name']);
 
-        $lots = StockLot::with(['material.baseUom', 'product.baseUom', 'warehouse', 'storageLocation'])
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $lots = StockLot::with(['material.baseUom', 'material.category', 'product.baseUom', 'warehouse', 'storageLocation'])
             ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
             ->where(function ($q) {
                 $q->whereNull('stock_lots.material_id')
@@ -59,7 +60,9 @@ class StockTransferController extends Controller
             ->where('stock_lots.status', 'Active')
             ->where('stock_lots.available_qty', '>', 0)
             ->select('stock_lots.*')
-            ->get();
+            ->get()
+            ->filter(fn($l) => !$l->material || $eligibility->isInventoryItem($l->material))
+            ->values();
 
         return view('inventory.transfers.create', compact('warehouses', 'locations', 'lots'));
     }
@@ -68,7 +71,7 @@ class StockTransferController extends Controller
     {
         // Support both flat single-lot transfer and multi-row items[] UI form
         if ($request->has('items') && is_array($request->input('items'))) {
-            $validated = $request->validate([
+            $validator = Validator::make($request->all(), [
                 'to_warehouse_id'          => 'required|exists:warehouses,id',
                 'remarks'                  => 'nullable|string|max:255',
                 'reason'                   => 'nullable|string|max:255',
@@ -77,6 +80,17 @@ class StockTransferController extends Controller
                 'items.*.quantity'         => 'required|numeric|min:0.0001',
                 'items.*.to_location_id'   => 'nullable|exists:storage_locations,id',
             ]);
+            $validator->after(function ($v) use ($request) {
+                $eligibility = app(\App\Services\EligibilityService::class);
+                foreach ((array) $request->input('items', []) as $idx => $row) {
+                    if (empty($row['stock_lot_id'])) continue;
+                    $lot = StockLot::with(['material.category'])->find($row['stock_lot_id']);
+                    if ($lot?->material && !$eligibility->isInventoryItem($lot->material)) {
+                        $v->errors()->add("items.{$idx}.stock_lot_id", "Material '{$lot->material->name}' is not Inventory Applicable.");
+                    }
+                }
+            });
+            $validated = $validator->validate();
             $reason = trim((string) ($validated['reason'] ?? $validated['remarks'] ?? 'Stock Transfer'));
             $items = collect($validated['items'])->map(fn ($r) => [
                 'stock_lot_id'           => (int) $r['stock_lot_id'],
@@ -95,7 +109,10 @@ class StockTransferController extends Controller
             ]);
             $validator->after(function ($v) use ($request) {
                 if ($request->filled('stock_lot_id')) {
-                    $lot = StockLot::with(['material', 'product'])->find($request->input('stock_lot_id'));
+                    $lot = StockLot::with(['material.category', 'product'])->find($request->input('stock_lot_id'));
+                    if ($lot?->material && !app(\App\Services\EligibilityService::class)->isInventoryItem($lot->material)) {
+                        $v->errors()->add('stock_lot_id', "Material '{$lot->material->name}' is not Inventory Applicable.");
+                    }
                     $uomId = $lot?->uom_id ?? $lot?->material?->base_uom_id ?? $lot?->product?->base_uom_id;
                     UomDecimalPrecision::check(
                         $request->input('quantity'),

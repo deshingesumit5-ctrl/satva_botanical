@@ -10,6 +10,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseRequisition;
 use App\Models\PurchaseRequisitionItem;
+use App\Models\StockLot;
 use App\Models\Uom;
 use App\Services\AuditService;
 use App\Services\DocumentNumberService;
@@ -54,13 +55,14 @@ class PurchaseRequisitionController extends Controller
         $materials = Material::where('status', 'Active')->with(['baseUom', 'category'])->orderBy('name')->get()
             ->filter(fn($m) => $eligibility->canPurchase($m))->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
+        $materialStockMap = StockLot::availableStockByMaterial($materials->pluck('id')->all());
 
-        return view('purchase.requisitions.create', compact('plants', 'departments', 'materials', 'uoms'));
+        return view('purchase.requisitions.create', compact('plants', 'departments', 'materials', 'uoms', 'materialStockMap'));
     }
 
-    public function store(Request $request)
+    protected function requisitionValidationRules(): array
     {
-        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+        return [
             'plant_id' => 'nullable|exists:plants,id',
             'department_id' => 'required|exists:departments,id',
             'required_by_date' => 'required|date',
@@ -68,11 +70,17 @@ class PurchaseRequisitionController extends Controller
             'remarks' => 'nullable|string',
             'items' => 'required|array|min:1',
             'items.*.material_id' => 'required|exists:materials,id',
+            'items.*.available_stock' => 'nullable|numeric|min:0',
             'items.*.quantity' => 'required|numeric|min:0.001',
             'items.*.uom_id' => 'required|exists:uoms,id',
             'items.*.required_date' => 'nullable|date',
             'items.*.remarks' => 'nullable|string',
-        ]);
+        ];
+    }
+
+    public function store(Request $request)
+    {
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), $this->requisitionValidationRules());
         $validator->after(function ($v) use ($request) {
             \App\Rules\UomDecimalPrecision::validateLines($v, (array) $request->input('items', []), 'items', 'quantity', 'uom_id');
             $eligibility = app(\App\Services\EligibilityService::class);
@@ -88,8 +96,9 @@ class PurchaseRequisitionController extends Controller
         $validated = $validator->validate();
 
         $prNumber = $this->docService->generate('PR');
+        $liveStockMap = StockLot::availableStockByMaterial(collect($validated['items'])->pluck('material_id')->filter()->all());
 
-        $pr = DB::transaction(function () use ($validated, $prNumber) {
+        $pr = DB::transaction(function () use ($validated, $prNumber, $liveStockMap) {
             $requisition = PurchaseRequisition::create([
                 'pr_number' => $prNumber,
                 'request_date' => now()->toDateString(),
@@ -101,9 +110,11 @@ class PurchaseRequisitionController extends Controller
             ]);
 
             foreach ($validated['items'] as $item) {
+                $availStock = $liveStockMap[$item['material_id']] ?? ($item['available_stock'] ?? 0);
                 PurchaseRequisitionItem::create([
                     'purchase_requisition_id' => $requisition->id,
                     'material_id' => $item['material_id'],
+                    'available_stock' => round((float) $availStock, 4),
                     'required_qty' => $item['quantity'],
                     'uom_id' => $item['uom_id'],
                     'required_date' => $item['required_date'] ?? $validated['required_by_date'],
@@ -121,7 +132,8 @@ class PurchaseRequisitionController extends Controller
     public function show(PurchaseRequisition $requisition)
     {
         $requisition->load(['plant', 'department', 'requestedByUser', 'approvedByUser', 'items.material', 'items.uom']);
-        return view('purchase.requisitions.show', compact('requisition'));
+        $liveStockMap = StockLot::availableStockByMaterial($requisition->items->pluck('material_id')->filter()->all());
+        return view('purchase.requisitions.show', compact('requisition', 'liveStockMap'));
     }
 
     public function edit(PurchaseRequisition $requisition)
@@ -147,8 +159,9 @@ class PurchaseRequisitionController extends Controller
             ->filter(fn($m) => in_array($m->id, $existingMatIds, true) || $eligibility->canPurchase($m))
             ->values();
         $uoms = Uom::where('status', 'Active')->where('is_stock_unit', true)->get();
+        $materialStockMap = StockLot::availableStockByMaterial($materials->pluck('id')->all());
 
-        return view('purchase.requisitions.edit', compact('requisition', 'plants', 'departments', 'materials', 'uoms'));
+        return view('purchase.requisitions.edit', compact('requisition', 'plants', 'departments', 'materials', 'uoms', 'materialStockMap'));
     }
 
     public function update(Request $request, PurchaseRequisition $requisition)
@@ -157,19 +170,7 @@ class PurchaseRequisitionController extends Controller
             return back()->with('error', 'Only Draft or Rejected requisitions can be updated.');
         }
 
-        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
-            'plant_id' => 'nullable|exists:plants,id',
-            'department_id' => 'required|exists:departments,id',
-            'required_by_date' => 'required|date',
-            'priority' => 'nullable|in:Low,Medium,High,Urgent',
-            'remarks' => 'nullable|string',
-            'items' => 'required|array|min:1',
-            'items.*.material_id' => 'required|exists:materials,id',
-            'items.*.quantity' => 'required|numeric|min:0.001',
-            'items.*.uom_id' => 'required|exists:uoms,id',
-            'items.*.required_date' => 'nullable|date',
-            'items.*.remarks' => 'nullable|string',
-        ]);
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), $this->requisitionValidationRules());
         $validator->after(function ($v) use ($request, $requisition) {
             \App\Rules\UomDecimalPrecision::validateLines($v, (array) $request->input('items', []), 'items', 'quantity', 'uom_id');
             $eligibility = app(\App\Services\EligibilityService::class);
@@ -184,8 +185,9 @@ class PurchaseRequisitionController extends Controller
             }
         });
         $validated = $validator->validate();
+        $liveStockMap = StockLot::availableStockByMaterial(collect($validated['items'])->pluck('material_id')->filter()->all());
 
-        DB::transaction(function () use ($requisition, $validated) {
+        DB::transaction(function () use ($requisition, $validated, $liveStockMap) {
             $requisition->update([
                 'department_id' => $validated['department_id'],
                 'priority' => $validated['priority'] ?? $requisition->priority ?? 'Medium',
@@ -195,9 +197,11 @@ class PurchaseRequisitionController extends Controller
             // Replace items
             $requisition->items()->delete();
             foreach ($validated['items'] as $item) {
+                $availStock = $liveStockMap[$item['material_id']] ?? ($item['available_stock'] ?? 0);
                 PurchaseRequisitionItem::create([
                     'purchase_requisition_id' => $requisition->id,
                     'material_id' => $item['material_id'],
+                    'available_stock' => round((float) $availStock, 4),
                     'required_qty' => $item['quantity'],
                     'uom_id' => $item['uom_id'],
                     'required_date' => $item['required_date'] ?? $validated['required_by_date'],

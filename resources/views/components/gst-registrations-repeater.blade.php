@@ -79,9 +79,9 @@
             <table class="table table-sm table-bordered align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 170px;">GSTIN *</th>
+                        <th style="min-width: 170px;">GSTIN <span class="text-danger">*</span></th>
                         @if($extended)<th style="min-width: 120px;">Reg. Type</th>@endif
-                        <th style="min-width: 200px;">GST Registration State *</th>
+                        <th style="min-width: 200px;">GST Registration State <span class="text-danger">*</span></th>
                         <th style="width: 80px;">Code</th>
                         <th style="min-width: 170px;">Registration Address</th>
                         @if($extended)<th style="width: 100px;">Pincode</th>@endif
@@ -287,10 +287,11 @@
     </template>
 </div>
 
-@once
 <script>
-document.addEventListener('DOMContentLoaded', function () {
+(function initGstRegistrationsRepeaters() {
     document.querySelectorAll('.gst-registrations-card').forEach(function (card) {
+        if (card.dataset.gstInit === '1') return;
+        card.dataset.gstInit = '1';
         const regToggle = card.querySelector('.gst-registered-toggle');
         const controls = card.querySelector('.gst-reg-controls');
         const body = card.querySelector('.gst-reg-body');
@@ -412,6 +413,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     document.querySelectorAll('.state-special-toggle').forEach(function (cb) {
+        if (cb.dataset.gstSpecialInit === '1') return;
+        cb.dataset.gstSpecialInit = '1';
         const targetSelector = cb.getAttribute('data-target-select');
         const select = document.querySelector(targetSelector);
         if (!select) return;
@@ -428,6 +431,5 @@ document.addEventListener('DOMContentLoaded', function () {
         cb.addEventListener('change', apply);
         apply();
     });
-});
+})();
 </script>
-@endonce

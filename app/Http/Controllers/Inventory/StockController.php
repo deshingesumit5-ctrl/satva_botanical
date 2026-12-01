@@ -86,7 +86,10 @@ class StockController extends Controller
         }
 
         $ledgerEntries = $query->latest('id')->paginate(25)->withQueryString();
-        $materials = Material::where('status', 'Active')->orderBy('name')->get();
+        $eligibility = app(\App\Services\EligibilityService::class);
+        $materials = Material::with('category')->where('status', 'Active')->orderBy('name')->get()
+            ->filter(fn($m) => $eligibility->isInventoryItem($m))
+            ->values();
         $warehouses = Warehouse::where('status', 'Active')->get();
 
         return view('inventory.stock.ledger', compact('ledgerEntries', 'materials', 'warehouses'));

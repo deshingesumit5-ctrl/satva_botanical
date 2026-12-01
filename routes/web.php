@@ -167,7 +167,7 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::post('bulk-locations/{bulkLocation}/start', [BulkLocationController::class, 'start'])->name('bulk-locations.start');
         Route::post('bulk-locations/{bulkLocation}/retry', [BulkLocationController::class, 'retry'])->name('bulk-locations.retry');
         Route::get('bulk-locations/{bulkLocation}/progress', [BulkLocationController::class, 'progress'])->name('bulk-locations.progress');
-        Route::resource('bulk-locations', BulkLocationController::class)->only(['index', 'create', 'store', 'show']);
+        Route::resource('bulk-locations', BulkLocationController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
 
         Route::get('locations/tree-nodes', [StorageLocationController::class, 'treeNodes'])->name('locations.tree-nodes');
         Route::get('locations/parent-candidates/{warehouse}', [StorageLocationController::class, 'parentCandidates'])->name('locations.parent-candidates');
