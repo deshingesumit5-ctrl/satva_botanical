@@ -17,7 +17,7 @@
         <div class="card card-sattva mb-4">
             <div class="card-sattva-body p-3">
                 <form action="{{ route('masters.warehouses.index') }}" method="GET" class="row g-2 align-items-center">
-                    <div class="col-md-3">
+                    <div class="col-md-2">
                         <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search code, name, city...">
                     </div>
                     <div class="col-md-2">
@@ -43,9 +43,9 @@
                             <option value="0" {{ request('detailed_location_tracking') === '0' ? 'selected' : '' }}>Detailed Tracking: No</option>
                         </select>
                     </div>
-                    <div class="col-md-1">
+                    <div class="col-md-2">
                         <select name="status" class="form-select">
-                            <option value="">Status</option>
+                            <option value="">All Status</option>
                             <option value="Active" {{ request('status') === 'Active' ? 'selected' : '' }}>Active</option>
                             <option value="Inactive" {{ request('status') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
                         </select>
@@ -102,22 +102,17 @@
                                 </td>
                                 <td><x-status-badge :status="$w->status" /></td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('masters.warehouses.show', $w) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View Details">
-                                        <i class="bi bi-eye"></i>
-                                    </a>
-                                    <a href="{{ route('masters.warehouses.edit', $w) }}" class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <form action="{{ route('masters.warehouses.toggle-status', $w) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="submit" class="btn btn-sm btn-icon {{ $w->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }} me-1"
-                                            title="{{ $w->status === 'Active' ? 'Deactivate' : 'Activate' }}">
-                                            <i class="bi {{ $w->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
-                                        </button>
-                                    </form>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.warehouses.destroy', $w) }}" data-name="{{ $w->name }}"
-                                        title="Delete"><i class="bi bi-trash"></i></button>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.warehouses.show', $w) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View Details">
+                                            <i class="bi bi-eye"></i>
+                                        </a>
+                                        <a href="{{ route('masters.warehouses.edit', $w) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.warehouses.destroy', $w) }}" data-name="{{ $w->name }}"
+                                            title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

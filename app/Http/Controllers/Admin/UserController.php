@@ -26,7 +26,7 @@ class UserController extends Controller
     {
         $query = User::with(['employee.department', 'employee.defaultRole', 'role', 'department', 'plant']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('email', "%{$search}%")
@@ -44,7 +44,13 @@ class UserController extends Controller
             if (in_array($status, ['Pending Setup', 'Locked'], true)) {
                 $query->where('user_status', $status);
             } else {
-                $query->where('status', $status);
+                $query->where(function ($q) use ($status) {
+                    $q->where('user_status', $status)
+                      ->orWhere(function ($sub) use ($status) {
+                          $sub->where(fn ($n) => $n->whereNull('user_status')->orWhere('user_status', ''))
+                              ->where('status', $status);
+                      });
+                });
             }
         }
 
@@ -401,8 +407,9 @@ class UserController extends Controller
         return redirect()->back()->with('success', "Password for {$user->username} has been reset to: {$newPassword} (Please copy this immediately).");
     }
 
-    public function show($id = null)
+    public function show(User $user)
     {
-        return redirect()->back();
+        $user->load(['employee.department', 'role', 'plant', 'department']);
+        return view('admin.users.show', compact('user'));
     }
 }

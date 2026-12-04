@@ -98,23 +98,16 @@
                                     {{ optional($st->created_at)->format('d-m-Y') ?: '-' }}
                                 </td>
                                 <td data-label="Action" class="text-end text-nowrap">
-                                    <button type="button" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"
-                                        onclick="openStateViewModal('{{ route('masters.states.show', $st) }}')">
-                                        <i class="bi bi-eye"></i>
-                                    </button>
-                                    <a href="{{ route('masters.states.edit', $st) }}"
-                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <form action="{{ route('masters.states.toggle-status', $st) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="button"
-                                            class="btn btn-sm btn-icon {{ $st->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }}"
-                                            title="{{ $nextAction }}"
-                                            onclick="confirmAction('Do you want to {{ strtolower($nextAction) }} {{ addslashes($st->state_name) }}?{{ addslashes($depWarn) }}', this.closest('form'))">
-                                            <i class="bi {{ $st->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary" title="View"
+                                            onclick="openStateViewModal('{{ route('masters.states.show', $st) }}')">
+                                            <i class="bi bi-eye"></i>
                                         </button>
-                                    </form>
+                                        <a href="{{ route('masters.states.edit', $st) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

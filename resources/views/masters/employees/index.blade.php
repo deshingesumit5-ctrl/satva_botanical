@@ -106,28 +106,24 @@
                                 @endif
                             </td>
                             <td>
-                                <form action="{{ route('masters.employees.toggle-status', $emp) }}" method="POST" class="d-inline">
-                                    @csrf
-                                    <button type="button" class="border-0 bg-transparent p-0"
-                                        onclick="confirmAction('Toggle status for {{ $emp->employee_name }}?', this.closest('form'))">
-                                        @php
-                                            $badgeCls = match($emp->employment_status) {
-                                                'Active' => 'badge-status-active',
-                                                'Resigned' => 'badge-status-inactive bg-danger-subtle text-danger',
-                                                default => 'badge-status-inactive',
-                                            };
-                                        @endphp
-                                        <span class="badge-status {{ $badgeCls }}">{{ $emp->employment_status }}</span>
-                                    </button>
-                                </form>
+                                @php
+                                    $badgeCls = match($emp->employment_status) {
+                                        'Active' => 'badge-status-active',
+                                        'Resigned' => 'badge-status-inactive bg-danger-subtle text-danger',
+                                        default => 'badge-status-inactive',
+                                    };
+                                @endphp
+                                <span class="badge-status {{ $badgeCls }}">{{ $emp->employment_status }}</span>
                             </td>
-                            <td class="text-end">
-                                <a href="{{ route('masters.employees.show', $emp) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                                <a href="{{ route('masters.employees.edit', $emp) }}" class="btn btn-sm btn-icon btn-outline-primary me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                                <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                    data-url="{{ route('masters.employees.destroy', $emp) }}" data-name="{{ $emp->employee_name }}" title="Delete">
-                                    <i class="bi bi-trash"></i>
-                                </button>
+                            <td class="text-end text-nowrap">
+                                <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                    <a href="{{ route('masters.employees.show', $emp) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                    <a href="{{ route('masters.employees.edit', $emp) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                        data-url="{{ route('masters.employees.destroy', $emp) }}" data-name="{{ $emp->employee_name }}" title="Delete">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     @empty

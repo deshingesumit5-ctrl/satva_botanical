@@ -68,11 +68,13 @@
                         <td><span class="badge bg-light text-dark border">v{{ $b->recipeVersion->version_number ?? '1.0' }}</span></td>
                         <td>{{ ($b->planned_start_date ?? $b->start_date) ? \Carbon\Carbon::parse($b->planned_start_date ?? $b->start_date)->format('d-m-Y') : '-' }}</td>
                         <td><span class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $b->status)) }}">{{ $b->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('production.execution.show', $b) }}" class="btn btn-sm btn-outline-primary me-1" title="Execute Flow"><i class="bi bi-play-circle me-1"></i> Run</a>
-                            <a href="{{ route('production.bmr.show', $b) }}" class="btn btn-sm btn-icon btn-outline-info me-1" title="BMR Record"><i class="bi bi-file-earmark-medical"></i></a>
-                            <a href="{{ route('production.reconciliation.show', $b) }}" class="btn btn-sm btn-icon btn-outline-warning me-1" title="Reconciliation"><i class="bi bi-calculator"></i></a>
-                            <a href="{{ route('production.batches.show', $b) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="Details"><i class="bi bi-eye"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('production.batches.show', $b) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                <a href="{{ route('production.execution.show', $b) }}" class="btn btn-sm btn-outline-primary" title="Execute Flow"><i class="bi bi-play-circle me-1"></i> Run</a>
+                                <a href="{{ route('production.bmr.show', $b) }}" class="btn btn-sm btn-icon btn-outline-info" title="BMR Record"><i class="bi bi-file-earmark-medical"></i></a>
+                                <a href="{{ route('production.reconciliation.show', $b) }}" class="btn btn-sm btn-icon btn-outline-warning" title="Reconciliation"><i class="bi bi-calculator"></i></a>
+                            </div>
                         </td>
                     </tr>
                     @empty

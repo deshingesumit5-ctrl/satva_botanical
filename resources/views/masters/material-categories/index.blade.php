@@ -97,31 +97,21 @@
                                     <span class="badge-status badge-status-{{ strtolower($cat->status) }}">{{ $cat->status }}</span>
                                 </td>
                                 <td data-label="Action" class="text-end text-nowrap">
-                                    <button type="button" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"
-                                        onclick="openMaterialCategoryViewModal('{{ route('masters.material-categories.show', $cat) }}')">
-                                        <i class="bi bi-eye"></i>
-                                    </button>
-                                    <a href="{{ route('masters.material-categories.edit', $cat) }}"
-                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <form action="{{ route('masters.material-categories.toggle-status', $cat) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        @php $nextAction = $cat->status === 'Active' ? 'deactivate' : 'activate'; @endphp
-                                        <button type="button"
-                                            class="btn btn-sm btn-icon {{ $cat->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }} me-1"
-                                            title="{{ ucfirst($nextAction) }}"
-                                            onclick="confirmAction('Do you want to {{ $nextAction }} category {{ addslashes($cat->name) }}?', this.closest('form'))">
-                                            <i class="bi {{ $cat->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary" title="View"
+                                            onclick="openMaterialCategoryViewModal('{{ route('masters.material-categories.show', $cat) }}')">
+                                            <i class="bi bi-eye"></i>
                                         </button>
-                                    </form>
-                                    @if(!$isUsed)
+                                        <a href="{{ route('masters.material-categories.edit', $cat) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
                                         <button type="button" class="btn btn-sm btn-icon btn-action-delete"
                                             data-url="{{ route('masters.material-categories.destroy', $cat) }}"
                                             data-name="{{ $cat->name }}" title="Delete">
                                             <i class="bi bi-trash"></i>
                                         </button>
-                                    @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

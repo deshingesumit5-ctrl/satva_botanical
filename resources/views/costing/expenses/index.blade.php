@@ -91,15 +91,15 @@
                                 <span class="badge-status badge-status-{{ strtolower($exp->status) }}">{{ $exp->status }}</span>
                             @endif
                         </td>
-                        <td class="text-end">
-                            <div class="d-inline-flex gap-1">
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('costing.expenses.show', $exp) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View Voucher"><i class="bi bi-eye"></i></a>
                                 @if($exp->status === 'Draft')
                                     <form action="{{ route('costing.expenses.approve', $exp) }}" method="POST" class="d-inline">
                                         @csrf
                                         <button type="submit" class="btn btn-sm btn-icon text-success" title="Approve Voucher"><i class="bi bi-check-circle"></i></button>
                                     </form>
                                 @endif
-                                <a href="{{ route('costing.expenses.show', $exp) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View Voucher"><i class="bi bi-eye"></i></a>
                             </div>
                         </td>
                     </tr>

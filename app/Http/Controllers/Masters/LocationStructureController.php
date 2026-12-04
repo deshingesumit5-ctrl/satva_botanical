@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
+use App\Models\LocationGenerationLog;
 use App\Models\LocationType;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocationStructure;
+use App\Services\AuditService;
 use App\Services\LocationStructureService;
 use Illuminate\Http\Request;
 
@@ -132,47 +134,60 @@ class LocationStructureController extends Controller
 
     public function edit(WarehouseLocationStructure $locationStructure)
     {
-        if (!$locationStructure->isDraft()) {
-            return redirect()->route('masters.location-structures.show', $locationStructure)
-                ->with('error', 'Only Draft configurations can be edited. Use "Create New Version" instead.');
-        }
-
         $locationStructure->load(['warehouse', 'details.locationType', 'details.parentLocationType']);
         $warehouses = Warehouse::where('status', 'Active')->where('detailed_location_tracking', true)->orderBy('name')->get();
         $allWarehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
-        $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
+        $usedTypeIds = $locationStructure->details->pluck('location_type_id')
+            ->merge($locationStructure->details->pluck('parent_location_type_id'))
+            ->filter()
+            ->unique()
+            ->all();
+        $locationTypes = LocationType::where('status', 'Active')
+            ->when(!empty($usedTypeIds), fn ($q) => $q->orWhereIn('id', $usedTypeIds))
+            ->orderBy('hierarchy_sequence')
+            ->orderBy('name')
+            ->get();
         $structure = $locationStructure;
+        $levelsLocked = !$locationStructure->isDraft() && $this->hasGeneratedLocationsOrLogs($locationStructure);
 
         return view('masters.location-structures.edit', compact(
             'structure',
             'warehouses',
             'allWarehouses',
-            'locationTypes'
+            'locationTypes',
+            'levelsLocked'
         ));
     }
 
     public function update(Request $request, WarehouseLocationStructure $locationStructure)
     {
+        $levelsLocked = !$locationStructure->isDraft() && $this->hasGeneratedLocationsOrLogs($locationStructure);
+
         $validated = $request->validate([
             'warehouse_id'       => 'required|exists:warehouses,id',
             'configuration_name' => 'required|string|max:150',
             'effective_from'     => 'nullable|date',
             'remarks'            => 'nullable|string|max:1000',
-            'levels'             => 'required|array|min:1',
-            'save_action'        => 'nullable|in:draft,confirm,activate',
+            'levels'             => $levelsLocked ? 'nullable|array' : 'required|array|min:1',
+            'save_action'        => 'nullable|in:draft,confirm,activate,update',
         ]);
 
-        $structure = $this->structureService->saveDraft($validated, $locationStructure, auth()->user());
+        if ($locationStructure->isDraft()) {
+            $structure = $this->structureService->saveDraft($validated, $locationStructure, auth()->user());
 
-        $action = $request->input('save_action', 'draft');
-        if ($action === 'confirm') {
-            $structure = $this->structureService->confirm($structure, auth()->user());
-            $msg = "Structure '{$structure->configuration_name}' confirmed.";
-        } elseif ($action === 'activate') {
-            $structure = $this->structureService->activate($structure, auth()->user());
-            $msg = "Structure '{$structure->configuration_name}' activated.";
+            $action = $request->input('save_action', 'draft');
+            if ($action === 'confirm') {
+                $structure = $this->structureService->confirm($structure, auth()->user());
+                $msg = "Structure '{$structure->configuration_name}' confirmed.";
+            } elseif ($action === 'activate') {
+                $structure = $this->structureService->activate($structure, auth()->user());
+                $msg = "Structure '{$structure->configuration_name}' activated.";
+            } else {
+                $msg = "Draft structure '{$structure->configuration_name}' updated.";
+            }
         } else {
-            $msg = "Draft structure '{$structure->configuration_name}' updated.";
+            $structure = $this->structureService->updateConfiguredStructure($validated, $locationStructure, $levelsLocked, auth()->user());
+            $msg = "Location structure '{$structure->configuration_name}' updated successfully.";
         }
 
         if ($request->expectsJson()) {
@@ -216,17 +231,35 @@ class LocationStructureController extends Controller
 
     public function destroy(WarehouseLocationStructure $locationStructure)
     {
-        if (!$locationStructure->isDraft() || $locationStructure->generatedLocationsCount() > 0) {
-            return redirect()->back()->with('error', 'Only ungenerated Draft structures can be deleted. Deactivate instead.');
+        if ($this->hasGeneratedLocationsOrLogs($locationStructure)) {
+            $msg = 'This Location Structure has generated locations or generation logs and cannot be deleted. Deactivate it instead.';
+            if (request()->expectsJson()) {
+                return response()->json(['success' => false, 'message' => $msg], 422);
+            }
+            return redirect()->back()->with('error', $msg);
         }
 
+        $old = $locationStructure->toArray();
+        $code = $locationStructure->configuration_code;
         $wh = $locationStructure->warehouse;
+        $locationStructure->details()->delete();
         $locationStructure->delete();
         if ($wh) {
             $this->structureService->syncWarehouseConfigStatus($wh);
         }
+        AuditService::log('masters', $code, 'delete', $old, null, 'Deleted Location Structure');
 
-        return redirect()->route('masters.location-structures.index')->with('success', 'Draft structure deleted.');
+        if (request()->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Location structure deleted successfully.']);
+        }
+
+        return redirect()->route('masters.location-structures.index')->with('success', 'Location structure deleted successfully.');
+    }
+
+    private function hasGeneratedLocationsOrLogs(WarehouseLocationStructure $structure): bool
+    {
+        return $structure->generatedLocationsCount() > 0
+            || LocationGenerationLog::where('structure_id', $structure->id)->exists();
     }
 
     public function warehouseInfo(Warehouse $warehouse)

@@ -238,6 +238,51 @@ class LocationStructureService
         });
     }
 
+    /**
+     * Update an existing non-draft structure safely (full levels when no locations/logs exist, metadata only when locked).
+     */
+    public function updateConfiguredStructure(array $data, WarehouseLocationStructure $existing, bool $levelsLocked, ?User $user = null): WarehouseLocationStructure
+    {
+        return DB::transaction(function () use ($data, $existing, $levelsLocked, $user) {
+            $old = $existing->toArray();
+
+            if ($levelsLocked) {
+                $existing->update([
+                    'configuration_name' => trim((string) $data['configuration_name']),
+                    'effective_from'     => $data['effective_from'] ?? null,
+                    'remarks'            => $data['remarks'] ?? null,
+                    'updated_by'         => $user?->id,
+                ]);
+                AuditService::log('masters', $existing->configuration_code, 'update', $old, $existing->fresh()->toArray(), 'Updated Location Structure Metadata');
+
+                return $existing->fresh(['warehouse', 'details.locationType', 'details.parentLocationType']);
+            }
+
+            $warehouse = Warehouse::findOrFail($data['warehouse_id']);
+            $calc = $this->validateAndCalculate($warehouse, $data['levels'] ?? []);
+
+            $existing->update([
+                'warehouse_id'            => $warehouse->id,
+                'configuration_name'      => trim((string) $data['configuration_name']),
+                'effective_from'          => $data['effective_from'] ?? null,
+                'total_levels'            => $calc['total_levels'],
+                'expected_location_count' => $calc['expected_location_count'],
+                'remarks'                 => $data['remarks'] ?? null,
+                'updated_by'              => $user?->id,
+            ]);
+            $existing->details()->delete();
+
+            foreach ($calc['rows'] as $row) {
+                $existing->details()->create($row);
+            }
+
+            $this->syncWarehouseConfigStatus($warehouse);
+            AuditService::log('masters', $existing->configuration_code, 'update', $old, $existing->fresh()->toArray(), 'Updated Location Structure');
+
+            return $existing->fresh(['warehouse', 'details.locationType', 'details.parentLocationType']);
+        });
+    }
+
     public function confirm(WarehouseLocationStructure $structure, ?User $user = null): WarehouseLocationStructure
     {
         return DB::transaction(function () use ($structure, $user) {

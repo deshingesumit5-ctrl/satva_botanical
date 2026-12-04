@@ -15,12 +15,13 @@ class PlantController extends Controller
     {
         $query = Plant::with('stateMaster');
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
                   ->orWhereLike('gstin', "%{$search}%")
-                  ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%"));
+                  ->orWhereLike('address', "%{$search}%")
+                  ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%")->orWhereLike('gst_state_code', "%{$search}%"));
             });
         }
 
@@ -138,8 +139,9 @@ class PlantController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(Plant $plant)
     {
-        return redirect()->back();
+        $plant->load(['stateMaster', 'departments', 'warehouses']);
+        return view('masters.plants.show', compact('plant'));
     }
 }

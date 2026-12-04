@@ -65,7 +65,18 @@ class StockController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereLike('transaction_number', "%{$search}%")
                   ->orWhereLike('reference_no', "%{$search}%")
-                  ->orWhereLike('transaction_type', "%{$search}%");
+                  ->orWhereLike('transaction_type', "%{$search}%")
+                  ->orWhereHas('stockLot', function ($lq) use ($search) {
+                      $lq->whereLike('lot_number', "%{$search}%");
+                  })
+                  ->orWhereHas('material', function ($mq) use ($search) {
+                      $mq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('material_code', "%{$search}%");
+                  })
+                  ->orWhereHas('product', function ($pq) use ($search) {
+                      $pq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('product_code', "%{$search}%");
+                  });
             });
         }
 
@@ -103,10 +114,30 @@ class StockController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereLike('lot_number', "%{$search}%")
                   ->orWhereLike('qc_status', "%{$search}%")
+                  ->orWhereLike('status', "%{$search}%")
                   ->orWhereHas('material', function ($mq) use ($search) {
-                      $mq->whereLike('name', "%{$search}%");
+                      $mq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('material_code', "%{$search}%");
+                  })
+                  ->orWhereHas('product', function ($pq) use ($search) {
+                      $pq->whereLike('name', "%{$search}%")
+                         ->orWhereLike('product_code', "%{$search}%");
                   });
             });
+        }
+
+        if ($status = $request->input('status')) {
+            if ($status === 'Available') {
+                $query->where('status', 'Active')
+                    ->where('available_qty', '>', 0)
+                    ->whereIn('qc_status', ['QC Approved', 'Released']);
+            } elseif ($status === 'Quarantine') {
+                $query->where('qc_status', 'QC Hold');
+            } elseif ($status === 'Reserved') {
+                $query->where('reserved_qty', '>', 0);
+            } else {
+                $query->where('status', $status);
+            }
         }
 
         if ($qcStatus = $request->input('qc_status')) {

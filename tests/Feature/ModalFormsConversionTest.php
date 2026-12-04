@@ -297,6 +297,7 @@ class ModalFormsConversionTest extends TestCase
             'warehouse_id' => $wh->id,
             'structure_id' => $structure->id,
             'generation_type' => 'Initial',
+            'generation_scope' => 'Full Configuration',
             'action_mode' => 'start',
         ]);
         $bulkStartRes->assertStatus(200)->assertJson(['success' => true]);

@@ -62,7 +62,7 @@
                             <th>Permissions</th>
                             <th>Assigned Users</th>
                             <th>Status</th>
-                            <th width="175" class="text-end">Actions</th>
+                            <th width="200" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -89,33 +89,39 @@
                                     <span class="badge-status badge-status-{{ strtolower($r->status) }}">{{ $r->status }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    @if(auth()->user() && auth()->user()->hasPermission('admin.permissions.view'))
-                                        <a href="{{ route('admin.permissions.index', ['role_id' => $r->id]) }}"
-                                            class="btn btn-sm btn-icon btn-outline-info me-1" title="Configure Matrix">
-                                            <i class="bi bi-shield-lock"></i>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('admin.roles.show', $r) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View">
+                                            <i class="bi bi-eye"></i>
                                         </a>
-                                    @endif
-                                    @if(auth()->user() && auth()->user()->hasPermission('admin.roles.add'))
-                                        <form action="{{ route('admin.roles.duplicate', $r) }}" method="POST" class="d-inline">
-                                            @csrf
-                                            <button type="submit" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="Duplicate Role">
-                                                <i class="bi bi-copy"></i>
+                                        @if(auth()->user() && auth()->user()->hasPermission('admin.roles.edit'))
+                                            <a href="{{ route('admin.roles.edit', $r) }}"
+                                                class="btn btn-sm btn-icon btn-action-edit" title="Edit Role">
+                                                <i class="bi bi-pencil"></i>
+                                            </a>
+                                        @endif
+                                        @if(auth()->user() && auth()->user()->hasPermission('admin.roles.delete') && !$r->is_system_role && !in_array($r->role_code ?? $r->code, ['super_admin', 'super-admin', 'admin']))
+                                            <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                                data-url="{{ route('admin.roles.destroy', $r) }}"
+                                                data-name="{{ $r->role_name ?? $r->name }}" title="Delete">
+                                                <i class="bi bi-trash"></i>
                                             </button>
-                                        </form>
-                                    @endif
-                                    @if(auth()->user() && auth()->user()->hasPermission('admin.roles.edit'))
-                                        <a href="{{ route('admin.roles.edit', $r) }}"
-                                            class="btn btn-sm btn-icon btn-outline-primary me-1" title="Edit Role">
-                                            <i class="bi bi-pencil"></i>
-                                        </a>
-                                    @endif
-                                    @if(auth()->user() && auth()->user()->hasPermission('admin.roles.delete') && !$r->is_system_role && !in_array($r->role_code ?? $r->code, ['super_admin', 'super-admin', 'admin']))
-                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                            data-url="{{ route('admin.roles.destroy', $r) }}"
-                                            data-name="{{ $r->role_name ?? $r->name }}" title="Delete">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    @endif
+                                        @endif
+                                        @if(auth()->user() && auth()->user()->hasPermission('admin.permissions.view'))
+                                            <a href="{{ route('admin.permissions.index', ['role_id' => $r->id]) }}"
+                                                class="btn btn-sm btn-icon btn-outline-info" title="Configure Matrix">
+                                                <i class="bi bi-shield-lock"></i>
+                                            </a>
+                                        @endif
+                                        @if(auth()->user() && auth()->user()->hasPermission('admin.roles.add'))
+                                            <form action="{{ route('admin.roles.duplicate', $r) }}" method="POST" class="d-inline">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-icon btn-outline-secondary" title="Duplicate Role">
+                                                    <i class="bi bi-copy"></i>
+                                                </button>
+                                            </form>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

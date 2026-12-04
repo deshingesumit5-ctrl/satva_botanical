@@ -1,7 +1,10 @@
 @php
     $allStates = $states ?? \App\Models\StateMaster::dropdownOptions($company->state_id ?? null, true);
     $selectedAddrStateId = old('state_id', $company->state_id ?? '');
-    $isAddrSpecial = $selectedAddrStateId && ($allStates->firstWhere('id', (int) $selectedAddrStateId)?->state_type === 'SPECIAL_REFERENCE');
+    $selectedAddrState = $selectedAddrStateId ? $allStates->firstWhere('id', (int) $selectedAddrStateId) : null;
+    $selectedAddrStateCode = $selectedAddrState?->gst_state_code ?? '';
+    $isAddrSpecial = $selectedAddrState?->state_type === 'SPECIAL_REFERENCE';
+    $defaultCompanyCode = ($company->company_code ?? '') !== '' ? $company->company_code : \App\Models\CompanySetting::generateNextCode();
 @endphp
 
 @if($errors->any())
@@ -17,22 +20,25 @@
 <div class="row g-3 mb-3">
     <div class="col-md-3">
         <label class="form-label required">Company Code</label>
-        <input type="text" name="company_code" class="form-control text-uppercase" value="{{ old('company_code', $company->company_code ?? 'COMP-001') }}" required>
+        <input type="text" name="company_code" class="form-control text-uppercase @error('company_code') is-invalid @enderror" value="{{ old('company_code', $defaultCompanyCode) }}" required>
+        @error('company_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
-    <div class="col-md-5">
-        <label class="form-label required">Company Legal Name</label>
-        <input type="text" name="company_name" class="form-control" value="{{ old('company_name', $company->company_name ?? '') }}" required>
+    <div class="col-md-4">
+        <label class="form-label required">Company Name</label>
+        <input type="text" name="company_name" class="form-control @error('company_name') is-invalid @enderror" value="{{ old('company_name', $company->company_name ?? '') }}" placeholder="Enter company legal name" required>
+        @error('company_name')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
     <div class="col-md-2">
         <label class="form-label">Short Name</label>
         <input type="text" name="short_name" class="form-control" value="{{ old('short_name', $company->short_name ?? '') }}">
     </div>
-    <div class="col-md-2">
-        <label class="form-label">Status</label>
-        <select name="status" class="form-select">
+    <div class="col-md-3">
+        <label class="form-label required">Status</label>
+        <select name="status" class="form-select @error('status') is-invalid @enderror" data-keep-select="1" required>
             <option value="Active" {{ old('status', $company->status ?? 'Active') === 'Active' ? 'selected' : '' }}>Active</option>
             <option value="Inactive" {{ old('status', $company->status ?? 'Active') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
         </select>
+        @error('status')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 </div>
 
@@ -82,7 +88,7 @@
 </div>
 
 <div class="row g-3 mb-3">
-    <div class="col-md-3">
+    <div class="col-md-2">
         <label class="form-label">Country</label>
         <input type="text" name="country" class="form-control" value="{{ old('country', $company->country ?? 'India') }}">
     </div>
@@ -98,14 +104,18 @@
         <select name="state_id" id="companyMasterStateSelect" class="form-select">
             <option value="">Select Address State</option>
             @foreach($allStates as $st)
-                <option value="{{ $st->id }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
+                <option value="{{ $st->id }}" data-gst-code="{{ $st->gst_state_code }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
                     {{ (string) $selectedAddrStateId === (string) $st->id ? 'selected' : '' }}>
                     {{ $st->display_label }}@if($st->status !== 'Active') (Inactive)@endif
                 </option>
             @endforeach
         </select>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2">
+        <label class="form-label">State Code</label>
+        <input type="text" id="companyMasterStateCode" class="form-control text-center bg-light" value="{{ $selectedAddrStateCode }}" placeholder="-" readonly tabindex="-1">
+    </div>
+    <div class="col-md-2">
         <label class="form-label">City</label>
         <input type="text" name="city" class="form-control" value="{{ old('city', $company->city ?? '') }}">
     </div>
@@ -122,3 +132,18 @@
     'gstRegistered' => $company->gst_registered ?? false,
     'registrations' => $company->gstRegistrations ?? collect(),
 ])
+
+<script>
+(function initCompanyMasterStateCodeSync() {
+    const sel = document.getElementById('companyMasterStateSelect');
+    const codeInp = document.getElementById('companyMasterStateCode');
+    if (!sel || !codeInp || sel.dataset.codeSyncInit === '1') return;
+    sel.dataset.codeSyncInit = '1';
+    function syncAddrStateCode() {
+        const opt = sel.options[sel.selectedIndex];
+        codeInp.value = opt ? (opt.getAttribute('data-gst-code') || '') : '';
+    }
+    sel.addEventListener('change', syncAddrStateCode);
+    syncAddrStateCode();
+})();
+</script>

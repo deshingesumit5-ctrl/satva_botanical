@@ -56,8 +56,10 @@
                         <td>{{ $t->toWarehouse->name ?? '-' }}</td>
                         <td><span class="badge bg-light text-dark border">{{ $t->stockLot?->lot_number ?? '1 item' }} ({{ (float) $t->quantity }})</span></td>
                         <td><span class="badge-status badge-status-{{ strtolower($t->status) }}">{{ $t->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('inventory.transfers.show', $t) }}" class="btn btn-sm btn-icon btn-outline-secondary"><i class="bi bi-eye"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('inventory.transfers.show', $t) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                            </div>
                         </td>
                     </tr>
                     @empty

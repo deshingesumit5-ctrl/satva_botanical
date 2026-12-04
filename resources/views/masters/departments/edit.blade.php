@@ -16,34 +16,46 @@
                 <form action="{{ route('masters.departments.update', $department) }}" method="POST">
                     @csrf @method('PUT')
                     <div class="mb-3">
+                        <label class="form-label required">Code</label>
+                        <input type="text" name="code" class="form-control @error('code') is-invalid @enderror"
+                            value="{{ old('code', $department->code) }}" placeholder="e.g. DEPT-QC" required>
+                        @error('code') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label required">Department Name</label>
-                        <input type="text" name="name" class="form-control" value="{{ old('name', $department->name) }}"
-                            required>
+                        <input type="text" name="name" class="form-control @error('name') is-invalid @enderror"
+                            value="{{ old('name', $department->name) }}" placeholder="e.g. Quality Control" required>
+                        @error('name') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
-                    <div class="row g-2 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Code</label>
-                            <input type="text" class="form-control" value="{{ $department->code }}" disabled>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Head of Department</label>
-                            <input type="text" name="department_head" class="form-control"
-                                value="{{ old('department_head', $department->department_head ?? $department->head_of_department) }}">
-                        </div>
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label">Status</label>
-                        <select name="status" class="form-select">
-                            <option value="Active" {{ $department->status === 'Active' ? 'selected' : '' }}>Active</option>
-                            <option value="Inactive" {{ $department->status === 'Inactive' ? 'selected' : '' }}>Inactive
-                            </option>
+                    <div class="mb-3">
+                        <label class="form-label">Plant</label>
+                        <select name="plant_id" class="form-select @error('plant_id') is-invalid @enderror">
+                            <option value="">Select Plant</option>
+                            @foreach($plants as $p)
+                                <option value="{{ $p->id }}" {{ (string) old('plant_id', $department->plant_id) === (string) $p->id ? 'selected' : '' }}>
+                                    {{ $p->name }}
+                                </option>
+                            @endforeach
                         </select>
+                        @error('plant_id') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Department Head</label>
+                        <input type="text" name="department_head" class="form-control @error('department_head') is-invalid @enderror"
+                            value="{{ old('department_head', $department->department_head ?? $department->head_of_department) }}"
+                            placeholder="Name of Manager / Lead">
+                        @error('department_head') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
+                    <div class="form-check mb-4">
+                        <input type="hidden" name="status" value="Inactive">
+                        <input class="form-check-input" type="checkbox" name="status" value="Active" id="editDeptPageActive"
+                            {{ old('status', $department->status) === 'Active' ? 'checked' : '' }}>
+                        <label class="form-check-label fw-semibold" for="editDeptPageActive">Active</label>
                     </div>
                     <div class="d-flex justify-content-end gap-2">
                         <a href="{{ route('masters.departments.index') }}" class="btn btn-light">Cancel</a>
                         <button type="button" class="btn btn-primary-sattva"
-                            onclick="confirmEdit('Do you want to update this Department?', this.closest('form'))">Save
-                            Changes</button>
+                            onclick="confirmEdit('Do you want to update this Department?', this.closest('form'))">Save Changes</button>
                     </div>
                 </form>
             </div>

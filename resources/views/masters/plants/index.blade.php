@@ -45,7 +45,7 @@
                             <th>State</th>
                             <th>Address / City</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -58,28 +58,23 @@
                                 <td>{{ $plant->stateMaster?->display_label ?? '-' }}</td>
                                 <td>{{ $plant->address ? Str::limit($plant->address, 40) : '-' }}</td>
                                 <td>
-                                    <form action="{{ route('masters.plants.toggle-status', $plant) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            data-confirm-name="{{ $plant->name }}"
-                                            onclick="confirmAction('Toggle status for ' + this.dataset.confirmName + '?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($plant->status) }}">{{ $plant->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($plant->status) }}">{{ $plant->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.plants.edit', $plant) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.plants.destroy', $plant) }}" data-name="{{ $plant->name }}"
-                                        title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.plants.show', $plant) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.plants.edit', $plant) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.plants.destroy', $plant) }}" data-name="{{ $plant->name }}"
+                                            title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="text-center py-4 text-muted">No plants found.</td>
+                                <td colspan="8" class="text-center py-4 text-muted">No plants found.</td>
                             </tr>
                         @endforelse
                     </tbody>

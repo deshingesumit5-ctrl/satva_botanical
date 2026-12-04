@@ -61,8 +61,8 @@
                         <input type="number" step="0.01" name="credit_limit" class="form-control" value="{{ old('credit_limit', '0.00') }}">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label">Status</label>
-                        <select name="status" class="form-select">
+                        <label class="form-label required">Status</label>
+                        <select name="status" class="form-select" data-keep-select="1" required>
                             <option value="Active" {{ old('status', 'Active') === 'Active' ? 'selected' : '' }}>Active</option>
                             <option value="Inactive" {{ old('status') === 'Inactive' ? 'selected' : '' }}>Inactive</option>
                         </select>

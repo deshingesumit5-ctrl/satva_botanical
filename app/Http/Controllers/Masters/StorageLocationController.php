@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Controller;
+use App\Models\InventoryLocationBalance;
+use App\Models\InventoryTransactionDetail;
 use App\Models\LocationType;
 use App\Models\StockLedger;
 use App\Models\StockLot;
@@ -18,20 +20,45 @@ use Illuminate\Validation\Rule;
 
 class StorageLocationController extends Controller
 {
+    private function activeStockExpr(): string
+    {
+        return "COALESCE(SUM(CASE WHEN stock_lots.available_qty > 0 OR stock_lots.reserved_qty > 0 THEN stock_lots.available_qty + stock_lots.reserved_qty WHEN stock_lots.status = 'Active' AND stock_lots.qc_status IN ('QC Hold', 'QC Pending', 'Pending') AND stock_lots.received_qty > stock_lots.consumed_qty THEN stock_lots.received_qty - stock_lots.consumed_qty ELSE 0 END), 0)";
+    }
+
+    private function nonDraftStockTotalsQuery(?int $warehouseId = null)
+    {
+        $expr = $this->activeStockExpr();
+
+        return StockLot::query()
+            ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+            ->whereNotNull('stock_lots.storage_location_id')
+            ->where(function ($q) {
+                $q->whereNull('stock_lots.material_id')
+                  ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+            })
+            ->when($warehouseId, fn ($q) => $q->where('stock_lots.warehouse_id', $warehouseId))
+            ->groupBy('stock_lots.storage_location_id')
+            ->selectRaw("stock_lots.storage_location_id, {$expr} as total_qty");
+    }
+
     public function index(Request $request)
     {
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $totalWarehouses = Warehouse::count();
         $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
-        $selectedWarehouseId = $request->input('warehouse_id');
+        $selectedWarehouseId = $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : null;
 
         $baseQuery = StorageLocation::query()
-            ->when($selectedWarehouseId, fn ($q) => $q->where('warehouse_id', $selectedWarehouseId));
+            ->when($selectedWarehouseId, fn ($q) => $q->where('storage_locations.warehouse_id', $selectedWarehouseId));
 
         // Dynamic dashboard stats without loading all rows into memory
         $totalLocations = (clone $baseQuery)->count();
-        $activeLocations = (clone $baseQuery)->where('status', 'Active')->count();
-        $inactiveLocations = (clone $baseQuery)->where('status', 'Inactive')->count();
-        $eligibleLocations = (clone $baseQuery)->where('status', 'Active')->where('is_inventory_storage', true)->count();
+        $activeLocations = (clone $baseQuery)->where('storage_locations.status', 'Active')->count();
+        $inactiveLocations = (clone $baseQuery)->where('storage_locations.status', 'Inactive')->count();
+        $nonInventoryCount = (clone $baseQuery)->where('storage_locations.is_inventory_storage', false)->count();
+        $eligibleLocations = (clone $baseQuery)->where('storage_locations.status', 'Active')->where('storage_locations.is_inventory_storage', true)->count();
+
+        $stockExpr = $this->activeStockExpr();
 
         $occupiedLocationIdsQuery = StockLot::query()
             ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
@@ -40,19 +67,68 @@ class StorageLocationController extends Controller
                 $q->whereNull('stock_lots.material_id')
                   ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
             })
-            ->where(function ($q) {
-                $q->where('stock_lots.available_qty', '>', 0)
-                  ->orWhere('stock_lots.reserved_qty', '>', 0);
-            })
             ->when($selectedWarehouseId, fn ($q) => $q->where('stock_lots.warehouse_id', $selectedWarehouseId))
-            ->distinct()
+            ->groupBy('stock_lots.storage_location_id')
+            ->havingRaw("{$stockExpr} > 0")
             ->select('stock_lots.storage_location_id');
 
         $occupiedCount = (clone $baseQuery)
-            ->where('status', 'Active')
-            ->whereIn('id', $occupiedLocationIdsQuery)
+            ->where('storage_locations.status', 'Active')
+            ->where('storage_locations.is_inventory_storage', true)
+            ->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
             ->count();
         $emptyEligibleCount = max(0, $eligibleLocations - $occupiedCount);
+
+        $stockTotalsSub = $this->nonDraftStockTotalsQuery($selectedWarehouseId);
+
+        $partiallyOccupiedCount = (clone $baseQuery)
+            ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
+            ->where('storage_locations.status', 'Active')
+            ->where('storage_locations.is_inventory_storage', true)
+            ->whereNotNull('storage_locations.capacity')
+            ->where('storage_locations.capacity', '>', 0)
+            ->where('st.total_qty', '>', 0)
+            ->whereColumn('st.total_qty', '<', 'storage_locations.capacity')
+            ->count();
+
+        $fullCount = (clone $baseQuery)
+            ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
+            ->where('storage_locations.status', 'Active')
+            ->where('storage_locations.is_inventory_storage', true)
+            ->whereNotNull('storage_locations.capacity')
+            ->where('storage_locations.capacity', '>', 0)
+            ->whereColumn('st.total_qty', '>=', 'storage_locations.capacity')
+            ->count();
+
+        $pendingDependenciesCount = (clone $baseQuery)
+            ->where('storage_locations.status', 'Active')
+            ->where(function ($q) use ($occupiedLocationIdsQuery) {
+                $q->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
+                    ->orWhereExists(function ($sub) {
+                        $sub->selectRaw('1')
+                            ->from('storage_locations as sl_child')
+                            ->whereColumn('sl_child.parent_location_id', 'storage_locations.id')
+                            ->where('sl_child.status', 'Active')
+                            ->whereNull('sl_child.deleted_at');
+                    })
+                    ->orWhereExists(function ($sub) {
+                        $sub->selectRaw('1')
+                            ->from('inventory_reservations as ir')
+                            ->whereColumn('ir.storage_location_id', 'storage_locations.id')
+                            ->whereIn('ir.status', ['Active', 'Partially Consumed'])
+                            ->whereRaw('(ir.reserved_quantity - ir.consumed_quantity - ir.released_quantity) > 0');
+                    })
+                    ->orWhereExists(function ($sub) {
+                        $sub->selectRaw('1')
+                            ->from('stock_transfers as stf')
+                            ->where(function ($w) {
+                                $w->whereColumn('stf.from_storage_location_id', 'storage_locations.id')
+                                  ->orWhereColumn('stf.to_storage_location_id', 'storage_locations.id');
+                            })
+                            ->whereNotIn('stf.status', ['Posted', 'Completed', 'Cancelled']);
+                    });
+            })
+            ->count();
 
         // Dynamic counts grouped by LocationType (zero hardcoding)
         $typeBreakdown = StorageLocation::query()
@@ -65,18 +141,37 @@ class StorageLocationController extends Controller
             ->get();
 
         // Filtered List View query
-        $listQuery = StorageLocation::with(['warehouse', 'locationType', 'parent'])
+        $listQuery = StorageLocation::with(['warehouse', 'locationType', 'parent', 'capacityUom', 'createdByUser'])
             ->withCount('children');
 
         $this->applyListFilters($listQuery, $request);
 
-        $sortField = in_array($request->input('sort'), ['location_code', 'name', 'status', 'created_at'], true)
-            ? $request->input('sort')
-            : 'id';
+        $rawSort = (string) $request->input('sort', 'id');
         $sortDir = $request->input('dir') === 'asc' ? 'asc' : 'desc';
-        $perPage = max(10, min(100, (int) $request->input('per_page', 20)));
 
-        $locations = $listQuery->orderBy($sortField, $sortDir)->paginate($perPage)->withQueryString();
+        if ($rawSort === 'warehouse_code') {
+            $listQuery->leftJoin('warehouses as sort_wh', 'sort_wh.id', '=', 'storage_locations.warehouse_id')
+                ->select('storage_locations.*')
+                ->orderBy('sort_wh.code', $sortDir)
+                ->orderBy('storage_locations.id', $sortDir);
+        } elseif ($rawSort === 'warehouse_name') {
+            $listQuery->leftJoin('warehouses as sort_wh', 'sort_wh.id', '=', 'storage_locations.warehouse_id')
+                ->select('storage_locations.*')
+                ->orderBy('sort_wh.name', $sortDir)
+                ->orderBy('storage_locations.id', $sortDir);
+        } elseif ($rawSort === 'location_type') {
+            $listQuery->leftJoin('location_types as sort_lt', 'sort_lt.id', '=', 'storage_locations.location_type_id')
+                ->select('storage_locations.*')
+                ->orderBy('sort_lt.name', $sortDir)
+                ->orderBy('storage_locations.id', $sortDir);
+        } else {
+            $directSorts = ['id', 'location_code', 'name', 'hierarchy_path', 'is_inventory_storage', 'capacity', 'status', 'created_at'];
+            $sortField = in_array($rawSort, $directSorts, true) ? $rawSort : 'id';
+            $listQuery->orderBy("storage_locations.{$sortField}", $sortDir);
+        }
+
+        $perPage = max(10, min(100, (int) $request->input('per_page', 20)));
+        $locations = $listQuery->paginate($perPage)->withQueryString();
 
         // Batch load stock qty for only current page rows
         $pageIds = $locations->pluck('id')->all();
@@ -90,7 +185,7 @@ class StorageLocationController extends Controller
                       ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
                 })
                 ->groupBy('stock_lots.storage_location_id')
-                ->selectRaw('stock_lots.storage_location_id, COALESCE(SUM(stock_lots.available_qty + stock_lots.reserved_qty), 0) as total_qty')
+                ->selectRaw("stock_lots.storage_location_id, {$stockExpr} as total_qty")
                 ->pluck('total_qty', 'stock_lots.storage_location_id');
 
         return view('masters.locations.index', compact(
@@ -98,11 +193,16 @@ class StorageLocationController extends Controller
             'warehouses',
             'locationTypes',
             'selectedWarehouseId',
+            'totalWarehouses',
             'totalLocations',
             'activeLocations',
             'inactiveLocations',
             'occupiedCount',
+            'partiallyOccupiedCount',
+            'fullCount',
             'emptyEligibleCount',
+            'nonInventoryCount',
+            'pendingDependenciesCount',
             'typeBreakdown',
             'stockByLoc'
         ));
@@ -116,10 +216,11 @@ class StorageLocationController extends Controller
         }
 
         $parentId = $request->input('parent_id');
+        $ensureId = $request->filled('ensure_id') ? (int) $request->input('ensure_id') : null;
         $page = max(1, (int) $request->input('page', 1));
         $limit = 100;
 
-        $query = StorageLocation::with('locationType:id,name,code')
+        $query = StorageLocation::with(['locationType:id,name,code', 'capacityUom:id,uom_code'])
             ->withCount('children')
             ->where('warehouse_id', $warehouseId)
             ->when($parentId, fn ($q) => $q->where('parent_location_id', $parentId), fn ($q) => $q->whereNull('parent_location_id'))
@@ -128,66 +229,175 @@ class StorageLocationController extends Controller
         $total = $query->count();
         $rows = $query->skip(($page - 1) * $limit)->take($limit)->get();
 
-        $ids = $rows->pluck('id')->all();
-        $occupiedIds = empty($ids)
-            ? []
-            : StockLot::query()
-                ->whereIn('storage_location_id', $ids)
-                ->where(function ($q) {
-                    $q->where('available_qty', '>', 0)->orWhere('reserved_qty', '>', 0);
-                })
-                ->distinct()
-                ->pluck('storage_location_id')
-                ->flip()
-                ->all();
+        if ($page === 1 && $ensureId && !$rows->contains('id', $ensureId)) {
+            $extra = StorageLocation::with(['locationType:id,name,code', 'capacityUom:id,uom_code'])
+                ->withCount('children')
+                ->where('warehouse_id', $warehouseId)
+                ->when($parentId, fn ($q) => $q->where('parent_location_id', $parentId), fn ($q) => $q->whereNull('parent_location_id'))
+                ->where('id', $ensureId)
+                ->first();
+            if ($extra) {
+                $rows->push($extra);
+            }
+        }
 
-        $nodes = $rows->map(fn ($r) => [
-            'id'                   => $r->id,
-            'location_code'        => $r->location_code,
-            'name'                 => $r->name,
-            'type_name'            => $r->locationType?->name ?? 'General',
-            'children_count'       => (int) $r->children_count,
-            'is_inventory_storage' => (bool) $r->is_inventory_storage,
-            'occupied'             => isset($occupiedIds[$r->id]),
-            'status'               => $r->status,
-            'show_url'             => route('masters.locations.show', $r),
-        ]);
+        $ids = $rows->pluck('id')->all();
+        $stockExpr = $this->activeStockExpr();
+        $stockByLoc = empty($ids)
+            ? collect()
+            : StockLot::query()
+                ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+                ->whereIn('stock_lots.storage_location_id', $ids)
+                ->where(function ($q) {
+                    $q->whereNull('stock_lots.material_id')
+                      ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+                })
+                ->groupBy('stock_lots.storage_location_id')
+                ->selectRaw("stock_lots.storage_location_id, {$stockExpr} as total_qty")
+                ->pluck('total_qty', 'stock_lots.storage_location_id');
+
+        $nodes = $rows->map(function ($r) use ($stockByLoc) {
+            $qty = (float) ($stockByLoc[$r->id] ?? 0);
+            $occStatus = $r->inventoryStatusLabel($qty);
+            return [
+                'id'                   => $r->id,
+                'location_code'        => $r->location_code,
+                'name'                 => $r->name,
+                'type_name'            => $r->locationType?->name ?? 'General',
+                'children_count'       => (int) $r->children_count,
+                'is_inventory_storage' => (bool) $r->is_inventory_storage,
+                'occupied'             => $r->is_inventory_storage && $qty > 0,
+                'occupancy_status'     => $occStatus,
+                'occupancy_qty'        => round($qty, 4),
+                'status'               => $r->status,
+                'show_url'             => route('masters.locations.show', $r),
+            ];
+        });
 
         return response()->json([
-            'nodes'    => $nodes,
-            'has_more' => ($page * $limit) < $total,
-            'next_page'=> $page + 1,
-            'total'    => $total,
+            'nodes'     => $nodes->values(),
+            'has_more'  => ($page * $limit) < $total,
+            'next_page' => $page + 1,
+            'total'     => $total,
         ]);
+    }
+
+    public function treeSearch(Request $request)
+    {
+        $warehouseId = (int) $request->input('warehouse_id');
+        $q = trim((string) $request->input('q'));
+
+        if (!$warehouseId || $q === '') {
+            return response()->json(['matches' => []]);
+        }
+
+        $hits = StorageLocation::with('locationType:id,name')
+            ->where('warehouse_id', $warehouseId)
+            ->where(function ($sq) use ($q) {
+                $sq->whereLike('location_code', "%{$q}%")
+                   ->orWhereLike('name', "%{$q}%");
+            })
+            ->orderBy('location_code')
+            ->limit(20)
+            ->get(['id', 'location_code', 'name', 'parent_location_id', 'location_type_id', 'hierarchy_path', 'status']);
+
+        $parentCache = [];
+        $matches = $hits->map(function ($hit) use (&$parentCache) {
+            $pathIds = [];
+            $curId = $hit->id;
+            $parentId = $hit->parent_location_id;
+            $visited = [$curId];
+            $pathIds[] = $curId;
+
+            $steps = 0;
+            while ($parentId && $steps < 15) {
+                if (in_array($parentId, $visited, true)) {
+                    break;
+                }
+                $visited[] = $parentId;
+                array_unshift($pathIds, $parentId);
+                if (!array_key_exists($parentId, $parentCache)) {
+                    $parentCache[$parentId] = StorageLocation::where('id', $parentId)->value('parent_location_id');
+                }
+                $parentId = $parentCache[$parentId];
+                $steps++;
+            }
+
+            return [
+                'id'             => $hit->id,
+                'location_code'  => $hit->location_code,
+                'name'           => $hit->name,
+                'type_name'      => $hit->locationType?->name ?? 'General',
+                'hierarchy_path' => $hit->hierarchy_path ?: $hit->location_code,
+                'status'         => $hit->status,
+                'path_ids'       => $pathIds,
+                'show_url'       => route('masters.locations.show', $hit),
+            ];
+        })->values();
+
+        return response()->json(['matches' => $matches]);
     }
 
     public function create(Request $request)
     {
-        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $warehouses = Warehouse::where('status', 'Active')
+            ->where('detailed_location_tracking', true)
+            ->orderBy('name')
+            ->get();
         $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
         $uoms = Uom::where('status', 'Active')->orderBy('uom_name')->get();
 
-        $selectedWhId = $request->input('warehouse_id') ?: ($warehouses->first()?->id);
         $selectedParentId = $request->input('parent_location_id');
-        $parentLoc = $selectedParentId ? StorageLocation::with('locationType')->find($selectedParentId) : null;
+        $parentLoc = $selectedParentId ? StorageLocation::with(['locationType', 'warehouse'])->find($selectedParentId) : null;
 
-        if ($parentLoc) {
+        $requestedWhId = $request->input('warehouse_id');
+        if ($parentLoc && $warehouses->contains('id', $parentLoc->warehouse_id)) {
             $selectedWhId = $parentLoc->warehouse_id;
+        } elseif ($requestedWhId && $warehouses->contains('id', (int) $requestedWhId)) {
+            $selectedWhId = (int) $requestedWhId;
+        } else {
+            $selectedWhId = $warehouses->first()?->id;
         }
 
-        $parentCandidates = $selectedWhId
-            ? StorageLocation::where('warehouse_id', $selectedWhId)
-                ->where('status', 'Active')
-                ->where(fn ($q) => $q->whereNull('location_type_id')->orWhereHas('locationType', fn ($lt) => $lt->where('can_have_children', true)))
-                ->orderBy('location_code')
-                ->limit(200)
-                ->get(['id', 'location_code', 'name', 'location_type_id'])
-            : collect();
+        $selectedTypeId = old('location_type_id', $request->input('location_type_id'));
+        $selectedType = $selectedTypeId ? $locationTypes->firstWhere('id', (int) $selectedTypeId) : null;
+
+        $parentCandidates = collect();
+        if ($selectedWhId) {
+            $whObj = $warehouses->firstWhere('id', (int) $selectedWhId);
+            $expectedParentTypeId = null;
+            $isRootOnly = false;
+            if ($whObj && $selectedType) {
+                $rule = $this->resolveExpectedParentTypeRule($whObj, $selectedType);
+                $expectedParentTypeId = $rule['expected_parent_type_id'];
+                $isRootOnly = ($expectedParentTypeId === null);
+            }
+
+            if (!$isRootOnly) {
+                $pQuery = StorageLocation::with('locationType:id,name')
+                    ->where('warehouse_id', $selectedWhId)
+                    ->where('status', 'Active')
+                    ->when($expectedParentTypeId, function ($q) use ($expectedParentTypeId) {
+                        $q->where('location_type_id', $expectedParentTypeId)
+                          ->whereHas('locationType', fn ($lt) => $lt->where('can_have_children', true));
+                    }, function ($q) {
+                        $q->where(fn ($sq) => $sq->whereNull('location_type_id')->orWhereHas('locationType', fn ($lt) => $lt->where('can_have_children', true)));
+                    })
+                    ->orderBy('location_code')
+                    ->limit(150);
+
+                $parentCandidates = $pQuery->get(['id', 'location_code', 'name', 'location_type_id']);
+                if ($parentLoc && (int) $parentLoc->warehouse_id === (int) $selectedWhId && !$parentCandidates->contains('id', $parentLoc->id)) {
+                    $parentCandidates->prepend($parentLoc);
+                }
+            }
+        }
 
         $location = new StorageLocation([
             'warehouse_id'         => $selectedWhId,
-            'parent_location_id'   => $parentLoc?->id,
-            'is_inventory_storage' => true,
+            'location_type_id'     => $selectedType?->id,
+            'parent_location_id'   => ($parentLoc && (int) $parentLoc->warehouse_id === (int) $selectedWhId) ? $parentLoc->id : null,
+            'is_inventory_storage' => $selectedType ? (bool) $selectedType->allow_inventory_storage : true,
             'status'               => 'Active',
         ]);
 
@@ -203,13 +413,20 @@ class StorageLocationController extends Controller
 
     public function store(Request $request)
     {
+        if ($request->has('location_code')) {
+            $request->merge(['location_code' => trim((string) $request->input('location_code'))]);
+        }
+        if ($request->has('capacity') && trim((string) $request->input('capacity')) === '') {
+            $request->merge(['capacity' => null, 'capacity_uom_id' => null]);
+        }
+
         $warehouseId = (int) $request->input('warehouse_id');
         $validated = $request->validate([
             'warehouse_id'         => 'required|exists:warehouses,id',
-            'location_type_id'     => 'nullable|exists:location_types,id',
+            'location_type_id'     => 'required|exists:location_types,id',
             'parent_location_id'   => 'nullable|exists:storage_locations,id',
             'location_code'        => [
-                'nullable',
+                'required',
                 'string',
                 'max:150',
                 Rule::unique('storage_locations', 'location_code')->where(fn ($q) => $q->where('warehouse_id', $warehouseId)),
@@ -218,8 +435,8 @@ class StorageLocationController extends Controller
             'rack_no'              => 'nullable|string|max:30',
             'bin_no'               => 'nullable|string|max:30',
             'capacity'             => 'nullable|numeric|min:0',
-            'capacity_uom_id'      => 'nullable|exists:uoms,id',
-            'is_inventory_storage' => 'nullable|boolean',
+            'capacity_uom_id'      => 'required_with:capacity|nullable|exists:uoms,id',
+            'is_inventory_storage' => 'required|boolean',
             'description'          => 'nullable|string|max:1000',
             'remarks'              => 'nullable|string|max:1000',
             'status'               => 'required|in:Active,Inactive',
@@ -229,10 +446,24 @@ class StorageLocationController extends Controller
         if ($warehouse->status !== 'Active') {
             return back()->withInput()->withErrors(['warehouse_id' => 'Only Active Warehouses can accept new storage locations.']);
         }
+        if (!$warehouse->supportsDetailedLocationTracking()) {
+            return back()->withInput()->withErrors(['warehouse_id' => "Warehouse '{$warehouse->name}' must have Detailed Location Tracking enabled."]);
+        }
 
-        $locType = !empty($validated['location_type_id']) ? LocationType::find($validated['location_type_id']) : null;
-        if ($locType && $locType->status !== 'Active') {
+        $locType = LocationType::findOrFail($validated['location_type_id']);
+        if ($locType->status !== 'Active') {
             return back()->withInput()->withErrors(['location_type_id' => 'Selected Location Type must be Active.']);
+        }
+
+        $rule = $this->resolveExpectedParentTypeRule($warehouse, $locType);
+        $expectedParentTypeId = $rule['expected_parent_type_id'];
+        $expectedParentType = $rule['expected_parent_type'];
+
+        if ($expectedParentTypeId !== null && empty($validated['parent_location_id'])) {
+            $expectedName = $expectedParentType?->name ?? 'Parent Location';
+            return back()->withInput()->withErrors([
+                'parent_location_id' => "Parent Location ({$expectedName}) is required for Location Type '{$locType->name}'.",
+            ]);
         }
 
         $parent = null;
@@ -247,9 +478,23 @@ class StorageLocationController extends Controller
             if ($parent->locationType && !$parent->locationType->can_have_children) {
                 return back()->withInput()->withErrors(['parent_location_id' => "Parent '{$parent->location_code}' does not permit child locations."]);
             }
+
+            if ($expectedParentTypeId === null) {
+                return back()->withInput()->withErrors([
+                    'parent_location_id' => "Location Type '{$locType->name}' is configured at Warehouse Root level and cannot have a parent location.",
+                ]);
+            }
+
+            if ((int) $parent->location_type_id !== $expectedParentTypeId) {
+                $expectedName = $expectedParentType?->name ?? ('Type #' . $expectedParentTypeId);
+                $actualName = $parent->locationType?->name ?? 'Unclassified';
+                return back()->withInput()->withErrors([
+                    'parent_location_id' => "Parent '{$parent->location_code}' ({$actualName}) is incompatible with '{$locType->name}'. Expected parent type: {$expectedName}.",
+                ]);
+            }
         }
 
-        if ($locType && !$locType->allow_multiple_children) {
+        if (!$locType->allow_multiple_children) {
             $dupUnderParent = StorageLocation::where('warehouse_id', $warehouse->id)
                 ->where('location_type_id', $locType->id)
                 ->when($parent, fn ($q) => $q->where('parent_location_id', $parent->id), fn ($q) => $q->whereNull('parent_location_id'))
@@ -259,44 +504,34 @@ class StorageLocationController extends Controller
             }
         }
 
-        // Auto-generate code if blank
-        $code = trim((string) ($validated['location_code'] ?? ''));
-        if ($code === '') {
-            $prefixCode = $parent ? $parent->location_code : $warehouse->code;
-            $sep = $locType?->default_separator ?? '-';
-            $existingSiblings = StorageLocation::where('warehouse_id', $warehouse->id)
-                ->when($parent, fn ($q) => $q->where('parent_location_id', $parent->id), fn ($q) => $q->whereNull('parent_location_id'))
-                ->count();
-            $seq = $existingSiblings + 1;
-            do {
-                $seg = $locType ? $locType->formatSequenceNumber($seq) : ('LOC' . str_pad((string) $seq, 2, '0', STR_PAD_LEFT));
-                $code = $prefixCode . $sep . $seg;
-                $seq++;
-            } while (StorageLocation::where('warehouse_id', $warehouse->id)->where('location_code', $code)->exists());
+        $allowInv = (bool) $validated['is_inventory_storage'];
+        if ($allowInv && !$locType->allow_inventory_storage) {
+            return back()->withInput()->withErrors([
+                'is_inventory_storage' => "Location Type '{$locType->name}' does not permit inventory storage.",
+            ]);
         }
 
+        $code = trim((string) $validated['location_code']);
         $hierarchyPath = ($parent ? ($parent->hierarchy_path ?: $parent->location_code) : $warehouse->code) . ' > ' . $code;
-        $allowInv = $request->has('is_inventory_storage')
-            ? $request->boolean('is_inventory_storage')
-            : ($locType ? (bool) $locType->allow_inventory_storage : true);
-        if ($locType && !$locType->allow_inventory_storage) {
-            $allowInv = false;
-        }
+        $capacity = (array_key_exists('capacity', $validated) && $validated['capacity'] !== null && $validated['capacity'] !== '')
+            ? $validated['capacity']
+            : null;
+        $capacityUomId = $capacity !== null ? ($validated['capacity_uom_id'] ?? null) : null;
 
-        $location = DB::transaction(function () use ($validated, $warehouse, $locType, $parent, $code, $hierarchyPath, $allowInv) {
+        $location = DB::transaction(function () use ($validated, $warehouse, $locType, $parent, $code, $hierarchyPath, $allowInv, $capacity, $capacityUomId) {
             $loc = StorageLocation::create([
                 'location_code'        => $code,
                 'name'                 => $validated['name'],
                 'warehouse_id'         => $warehouse->id,
-                'location_type_id'     => $locType?->id,
+                'location_type_id'     => $locType->id,
                 'parent_location_id'   => $parent?->id,
                 'creation_type'        => 'Manual',
                 'hierarchy_path'       => $hierarchyPath,
                 'is_inventory_storage' => $allowInv,
                 'rack_no'              => $validated['rack_no'] ?? null,
                 'bin_no'               => $validated['bin_no'] ?? null,
-                'capacity'             => $validated['capacity'] ?? null,
-                'capacity_uom_id'      => $validated['capacity_uom_id'] ?? null,
+                'capacity'             => $capacity,
+                'capacity_uom_id'      => $capacityUomId,
                 'description'          => $validated['description'] ?? null,
                 'remarks'              => $validated['remarks'] ?? null,
                 'status'               => $validated['status'],
@@ -307,13 +542,23 @@ class StorageLocationController extends Controller
             StorageLocationAudit::create([
                 'storage_location_id' => $loc->id,
                 'action_type'         => 'Create',
-                'updated_value'       => json_encode(['location_code' => $loc->location_code, 'name' => $loc->name]),
+                'field_name'          => 'location_code',
+                'previous_value'      => null,
+                'updated_value'       => json_encode([
+                    'location_code'        => $loc->location_code,
+                    'name'                 => $loc->name,
+                    'location_type_id'     => $loc->location_type_id,
+                    'parent_location_id'   => $loc->parent_location_id,
+                    'is_inventory_storage' => $loc->is_inventory_storage,
+                    'status'               => $loc->status,
+                ]),
                 'reason'              => 'Manual creation',
+                'reference_id'        => $loc->location_code,
                 'modified_by'         => auth()->id(),
                 'modified_at'         => now(),
             ]);
 
-            AuditService::log('masters', $loc->location_code, 'create', null, $loc->toArray(), 'Created storage location');
+            AuditService::log('masters', 'create', $loc->location_code, null, $loc->toArray(), 'Created storage location');
 
             return $loc;
         });
@@ -336,20 +581,66 @@ class StorageLocationController extends Controller
             'audits.modifiedByUser',
         ]);
 
-        $children = $location->children()->with('locationType')->withCount('children')->paginate(25, ['*'], 'children_page')->withQueryString();
+        $children = $location->children()
+            ->with(['locationType', 'capacityUom'])
+            ->withCount('children')
+            ->paginate(25, ['*'], 'children_page')
+            ->withQueryString();
+
+        $childIds = $children->pluck('id')->all();
+        $stockExpr = $this->activeStockExpr();
+        $childStockByLoc = empty($childIds)
+            ? collect()
+            : StockLot::query()
+                ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+                ->whereIn('stock_lots.storage_location_id', $childIds)
+                ->where(function ($q) {
+                    $q->whereNull('stock_lots.material_id')
+                      ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+                })
+                ->groupBy('stock_lots.storage_location_id')
+                ->selectRaw("stock_lots.storage_location_id, {$stockExpr} as total_qty")
+                ->pluck('total_qty', 'stock_lots.storage_location_id');
+
         $occupancy = $location->occupancySummary();
+        $pendingDependencies = $location->deactivationBlockers(false);
+
         $lots = $location->stockLots()
-            ->with(['material.baseUom', 'product.baseUom'])
+            ->with(['material.baseUom', 'material.category', 'product.baseUom', 'product.category', 'supplier', 'grn'])
             ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
             ->where(function ($q) {
                 $q->whereNull('stock_lots.material_id')
                   ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
             })
             ->where(function ($q) {
-                $q->where('stock_lots.available_qty', '>', 0)->orWhere('stock_lots.reserved_qty', '>', 0);
+                $q->where('stock_lots.available_qty', '>', 0)
+                  ->orWhere('stock_lots.reserved_qty', '>', 0)
+                  ->orWhere(function ($qc) {
+                      $qc->where('stock_lots.status', 'Active')
+                          ->whereIn('stock_lots.qc_status', ['QC Hold', 'QC Pending', 'Pending'])
+                          ->whereRaw('stock_lots.received_qty > stock_lots.consumed_qty');
+                  });
             })
             ->select('stock_lots.*')
             ->get();
+
+        $lotIds = $lots->pluck('id')->all();
+        $balancesByLot = empty($lotIds)
+            ? collect()
+            : InventoryLocationBalance::where('storage_location_id', $location->id)
+                ->whereIn('stock_lot_id', $lotIds)
+                ->get()
+                ->keyBy('stock_lot_id');
+
+        $lastTxByLot = empty($lotIds)
+            ? collect()
+            : InventoryTransactionDetail::query()
+                ->join('inventory_transactions', 'inventory_transactions.id', '=', 'inventory_transaction_details.inventory_transaction_id')
+                ->where('inventory_transaction_details.storage_location_id', $location->id)
+                ->whereIn('inventory_transaction_details.stock_lot_id', $lotIds)
+                ->groupBy('inventory_transaction_details.stock_lot_id')
+                ->selectRaw('inventory_transaction_details.stock_lot_id, MAX(inventory_transactions.transaction_date) as last_tx_at')
+                ->pluck('last_tx_at', 'inventory_transaction_details.stock_lot_id');
 
         $activeStructure = $location->warehouse
             ? WarehouseLocationStructure::with('activeDetails.locationType')
@@ -359,7 +650,17 @@ class StorageLocationController extends Controller
                 ->first()
             : null;
 
-        return view('masters.locations.show', compact('location', 'children', 'occupancy', 'lots', 'activeStructure'));
+        return view('masters.locations.show', compact(
+            'location',
+            'children',
+            'childStockByLoc',
+            'occupancy',
+            'pendingDependencies',
+            'lots',
+            'balancesByLot',
+            'lastTxByLot',
+            'activeStructure'
+        ));
     }
 
     public function edit(StorageLocation $location)
@@ -368,9 +669,9 @@ class StorageLocationController extends Controller
             return response()->json($location);
         }
 
-        $location->load(['warehouse', 'locationType', 'parent']);
+        $location->load(['warehouse', 'locationType', 'parent', 'capacityUom']);
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
-        $uoms = Uom::where('status', 'Active')->orderBy('uom_name')->get();
+        $uoms = Uom::dropdownOptions(false, $location->capacity_uom_id);
 
         return view('masters.locations.edit', compact('location', 'warehouses', 'uoms'));
     }
@@ -380,8 +681,11 @@ class StorageLocationController extends Controller
         if ($request->has('zone') && !$request->has('rack_no')) {
             $request->merge(['rack_no' => $request->input('zone')]);
         }
+        if ($request->has('capacity') && trim((string) $request->input('capacity')) === '') {
+            $request->merge(['capacity' => null, 'capacity_uom_id' => null]);
+        }
 
-        // Prevent changing Warehouse / Location Type / Parent Location through normal edit
+        // Disallow modifying restricted structural fields through normal edit (Section 10.2 & 10.3)
         if ($request->filled('warehouse_id') && (int) $request->input('warehouse_id') !== (int) $location->warehouse_id) {
             return back()->withInput()->withErrors(['warehouse_id' => 'Warehouse cannot be reassigned through Edit.']);
         }
@@ -391,28 +695,40 @@ class StorageLocationController extends Controller
         if ($request->has('parent_location_id') && (int) ($request->input('parent_location_id') ?: 0) !== (int) ($location->parent_location_id ?: 0)) {
             return back()->withInput()->withErrors(['parent_location_id' => 'Parent Location cannot be changed through normal Edit.']);
         }
+        if ($request->filled('location_code') && trim((string) $request->input('location_code')) !== (string) $location->location_code) {
+            return back()->withInput()->withErrors(['location_code' => 'Location Code cannot be modified through normal Edit.']);
+        }
 
         $validated = $request->validate([
-            'location_code'   => [
-                'nullable',
-                'string',
-                'max:150',
-                Rule::unique('storage_locations', 'location_code')
-                    ->where(fn ($q) => $q->where('warehouse_id', $location->warehouse_id))
-                    ->ignore($location->id),
-            ],
-            'name'            => 'required|string|max:150',
-            'rack_no'         => 'nullable|string|max:30',
-            'bin_no'          => 'nullable|string|max:30',
-            'capacity'        => 'nullable|numeric|min:0',
-            'capacity_uom_id' => 'nullable|exists:uoms,id',
-            'description'     => 'nullable|string|max:1000',
-            'remarks'         => 'nullable|string|max:1000',
-            'status'          => 'required|in:Active,Inactive',
+            'name'                => 'required|string|max:150',
+            'rack_no'             => 'nullable|string|max:30',
+            'bin_no'              => 'nullable|string|max:30',
+            'capacity'            => 'nullable|numeric|min:0',
+            'capacity_uom_id'     => 'required_with:capacity|nullable|exists:uoms,id',
+            'description'         => 'nullable|string|max:1000',
+            'remarks'             => 'nullable|string|max:1000',
+            'status'              => 'required|in:Active,Inactive',
             'deactivation_reason' => 'nullable|string|max:500',
         ]);
 
+        $newCapacity = (array_key_exists('capacity', $validated) && $validated['capacity'] !== null && $validated['capacity'] !== '')
+            ? (float) $validated['capacity']
+            : null;
+        if ($newCapacity !== null) {
+            $activeStock = $location->activeStockBalance();
+            if ($activeStock > 0 && $newCapacity < $activeStock) {
+                return back()->withInput()->withErrors([
+                    'capacity' => "Configured Capacity ({$newCapacity}) cannot be reduced below current active stock balance ({$activeStock}).",
+                ]);
+            }
+        }
+
         if ($location->status === 'Active' && $validated['status'] === 'Inactive') {
+            if (trim((string) ($validated['deactivation_reason'] ?? '')) === '') {
+                return back()->withInput()->withErrors([
+                    'deactivation_reason' => 'Deactivation Reason is required when switching status to Inactive.',
+                ]);
+            }
             $blockers = $location->deactivationBlockers();
             if (!empty($blockers)) {
                 return back()->withInput()->withErrors(['status' => implode(' ', $blockers)]);
@@ -425,37 +741,90 @@ class StorageLocationController extends Controller
         }
 
         $old = $location->toArray();
-        $newCode = isset($validated['location_code']) && trim($validated['location_code']) !== ''
-            ? trim($validated['location_code'])
-            : $location->location_code;
+        $hasCapacityInput = array_key_exists('capacity', $validated);
+        $capacityVal = $hasCapacityInput
+            ? ($newCapacity !== null ? $validated['capacity'] : null)
+            : $location->capacity;
+        $capacityUomId = $hasCapacityInput
+            ? ($newCapacity !== null ? ($validated['capacity_uom_id'] ?? null) : null)
+            : (array_key_exists('capacity_uom_id', $validated) ? $validated['capacity_uom_id'] : $location->capacity_uom_id);
+        $isSwitchingInactive = $location->status === 'Active' && $validated['status'] === 'Inactive';
+        $isSwitchingActive = $location->status === 'Inactive' && $validated['status'] === 'Active';
 
-        $location->update([
-            'location_code'   => $newCode,
-            'name'            => $validated['name'],
-            'rack_no'         => array_key_exists('rack_no', $validated) ? $validated['rack_no'] : $location->rack_no,
-            'bin_no'          => array_key_exists('bin_no', $validated) ? $validated['bin_no'] : $location->bin_no,
-            'capacity'        => array_key_exists('capacity', $validated) ? $validated['capacity'] : $location->capacity,
-            'capacity_uom_id' => array_key_exists('capacity_uom_id', $validated) ? $validated['capacity_uom_id'] : $location->capacity_uom_id,
-            'description'     => array_key_exists('description', $validated) ? $validated['description'] : $location->description,
-            'remarks'         => array_key_exists('remarks', $validated) ? $validated['remarks'] : $location->remarks,
-            'status'          => $validated['status'],
-            'deactivation_reason' => $validated['status'] === 'Inactive' ? ($validated['deactivation_reason'] ?? $location->deactivation_reason) : null,
-            'deactivated_by'      => $validated['status'] === 'Inactive' ? auth()->id() : null,
-            'deactivated_at'      => $validated['status'] === 'Inactive' ? now() : null,
-            'updated_by'      => auth()->id(),
-        ]);
+        DB::transaction(function () use ($location, $validated, $capacityVal, $capacityUomId, $isSwitchingInactive, $isSwitchingActive, $old) {
+            $location->update([
+                'name'                => $validated['name'],
+                'rack_no'             => array_key_exists('rack_no', $validated) ? $validated['rack_no'] : $location->rack_no,
+                'bin_no'              => array_key_exists('bin_no', $validated) ? $validated['bin_no'] : $location->bin_no,
+                'capacity'            => $capacityVal,
+                'capacity_uom_id'     => $capacityUomId,
+                'description'         => array_key_exists('description', $validated) ? $validated['description'] : $location->description,
+                'remarks'             => array_key_exists('remarks', $validated) ? $validated['remarks'] : $location->remarks,
+                'status'              => $validated['status'],
+                'deactivation_reason' => $validated['status'] === 'Inactive'
+                    ? (($validated['deactivation_reason'] ?? null) ?: $location->deactivation_reason)
+                    : null,
+                'deactivated_by'      => $validated['status'] === 'Inactive'
+                    ? ($isSwitchingInactive ? auth()->id() : $location->deactivated_by)
+                    : null,
+                'deactivated_at'      => $validated['status'] === 'Inactive'
+                    ? ($isSwitchingInactive ? now() : $location->deactivated_at)
+                    : null,
+                'updated_by'          => auth()->id(),
+            ]);
 
-        StorageLocationAudit::create([
-            'storage_location_id' => $location->id,
-            'action_type'         => 'Edit',
-            'previous_value'      => json_encode(['location_code' => $old['location_code'], 'name' => $old['name'], 'status' => $old['status'], 'capacity' => $old['capacity'] ?? null]),
-            'updated_value'       => json_encode(['location_code' => $location->location_code, 'name' => $location->name, 'status' => $location->status, 'capacity' => $location->capacity]),
-            'reason'              => $validated['deactivation_reason'] ?? 'Location updated',
-            'modified_by'         => auth()->id(),
-            'modified_at'         => now(),
-        ]);
+            $fresh = $location->fresh();
+            $trackedFields = [
+                'name'            => [$old['name'] ?? null, $fresh->name],
+                'capacity'        => [isset($old['capacity']) ? (string) (float) $old['capacity'] : null, $fresh->capacity !== null ? (string) (float) $fresh->capacity : null],
+                'capacity_uom_id' => [$old['capacity_uom_id'] ?? null, $fresh->capacity_uom_id],
+                'remarks'         => [$old['remarks'] ?? null, $fresh->remarks],
+                'status'          => [$old['status'] ?? null, $fresh->status],
+            ];
 
-        AuditService::log('masters', $location->location_code, 'update', $old, $location->fresh()->toArray(), 'Updated storage location');
+            $reason = $isSwitchingInactive
+                ? trim((string) $validated['deactivation_reason'])
+                : ($isSwitchingActive ? 'Activated via edit' : 'Location updated');
+
+            $loggedAny = false;
+            foreach ($trackedFields as $fieldName => [$oldVal, $newVal]) {
+                if ((string) ($oldVal ?? '') === (string) ($newVal ?? '')) {
+                    continue;
+                }
+                $actionType = 'Update';
+                if ($fieldName === 'status') {
+                    $actionType = $newVal === 'Inactive' ? 'Deactivate' : 'Activate';
+                }
+                StorageLocationAudit::create([
+                    'storage_location_id' => $location->id,
+                    'action_type'         => $actionType,
+                    'field_name'          => $fieldName,
+                    'previous_value'      => $oldVal !== null ? (string) $oldVal : null,
+                    'updated_value'       => $newVal !== null ? (string) $newVal : null,
+                    'reason'              => $reason,
+                    'reference_id'        => $location->location_code,
+                    'modified_by'         => auth()->id(),
+                    'modified_at'         => now(),
+                ]);
+                $loggedAny = true;
+            }
+
+            if (!$loggedAny) {
+                StorageLocationAudit::create([
+                    'storage_location_id' => $location->id,
+                    'action_type'         => 'Update',
+                    'field_name'          => 'record',
+                    'previous_value'      => json_encode(['name' => $old['name'], 'status' => $old['status'], 'capacity' => $old['capacity'] ?? null]),
+                    'updated_value'       => json_encode(['name' => $fresh->name, 'status' => $fresh->status, 'capacity' => $fresh->capacity]),
+                    'reason'              => $reason,
+                    'reference_id'        => $location->location_code,
+                    'modified_by'         => auth()->id(),
+                    'modified_at'         => now(),
+                ]);
+            }
+
+            AuditService::log('masters', 'update', $location->location_code, $old, $fresh->toArray(), 'Updated storage location');
+        });
 
         return redirect()->route('masters.locations.index', ['warehouse_id' => $location->warehouse_id])
             ->with('success', "Storage Location '{$location->location_code}' updated successfully.");
@@ -470,7 +839,7 @@ class StorageLocationController extends Controller
         try {
             $old = $location->toArray();
             $location->delete();
-            AuditService::log('masters', $location->location_code, 'delete', $old, null, 'Deleted storage location');
+            AuditService::log('masters', 'delete', $location->location_code, $old, null, 'Deleted storage location');
 
             return redirect()->route('masters.locations.index')->with('success', "Storage Location deleted successfully.");
         } catch (\Illuminate\Database\QueryException $e) {
@@ -500,18 +869,36 @@ class StorageLocationController extends Controller
                 $descendants = $this->collectDescendantIds($location->id);
                 if (!empty($descendants)) {
                     $invBlocked = StockLot::whereIn('storage_location_id', $descendants)
+                        ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+                        ->where(fn ($q) => $q->whereNull('stock_lots.material_id')->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'"))
                         ->where(fn ($q) => $q->where('available_qty', '>', 0)->orWhere('reserved_qty', '>', 0))
                         ->exists();
                     if ($invBlocked) {
                         return back()->with('error', 'Cannot cascade deactivate: one or more descendant locations hold active stock.');
                     }
-                    StorageLocation::whereIn('id', $descendants)->where('status', 'Active')->update([
-                        'status'              => 'Inactive',
-                        'deactivation_reason' => $reason,
-                        'deactivated_by'      => auth()->id(),
-                        'deactivated_at'      => now(),
-                        'updated_by'          => auth()->id(),
-                    ]);
+                    $activeDescIds = StorageLocation::whereIn('id', $descendants)->where('status', 'Active')->pluck('id')->all();
+                    if (!empty($activeDescIds)) {
+                        StorageLocation::whereIn('id', $activeDescIds)->update([
+                            'status'              => 'Inactive',
+                            'deactivation_reason' => $reason,
+                            'deactivated_by'      => auth()->id(),
+                            'deactivated_at'      => now(),
+                            'updated_by'          => auth()->id(),
+                        ]);
+                        $now = now();
+                        $auditRows = array_map(fn ($descId) => [
+                            'storage_location_id' => $descId,
+                            'action_type'         => 'Deactivate',
+                            'field_name'          => 'status',
+                            'previous_value'      => 'Active',
+                            'updated_value'       => 'Inactive',
+                            'reason'              => $reason . ' (Cascade from ' . $location->location_code . ')',
+                            'reference_id'        => $location->location_code,
+                            'modified_by'         => auth()->id(),
+                            'modified_at'         => $now,
+                        ], $activeDescIds);
+                        StorageLocationAudit::insert($auditRows);
+                    }
                 }
             }
 
@@ -540,14 +927,16 @@ class StorageLocationController extends Controller
         StorageLocationAudit::create([
             'storage_location_id' => $location->id,
             'action_type'         => $target === 'Inactive' ? 'Deactivate' : 'Activate',
+            'field_name'          => 'status',
             'previous_value'      => $old,
             'updated_value'       => $target,
             'reason'              => $reason,
+            'reference_id'        => $location->location_code,
             'modified_by'         => auth()->id(),
             'modified_at'         => now(),
         ]);
 
-        AuditService::log('masters', $location->location_code, 'status_change', ['status' => $old], ['status' => $target], $reason);
+        AuditService::log('masters', 'status_change', $location->location_code, ['status' => $old], ['status' => $target], $reason);
 
         return redirect()->back()->with('success', "Location '{$location->location_code}' status updated to {$target}.");
     }
@@ -575,6 +964,7 @@ class StorageLocationController extends Controller
         $skipped = [];
 
         foreach ($locations as $loc) {
+            $prevStatus = $loc->status;
             if ($action === 'deactivate') {
                 $blockers = $loc->deactivationBlockers();
                 if (!empty($blockers)) {
@@ -606,8 +996,11 @@ class StorageLocationController extends Controller
             StorageLocationAudit::create([
                 'storage_location_id' => $loc->id,
                 'action_type'         => $action === 'deactivate' ? 'Bulk Deactivate' : 'Bulk Activate',
+                'field_name'          => 'status',
+                'previous_value'      => $prevStatus,
                 'updated_value'       => $action === 'deactivate' ? 'Inactive' : 'Active',
                 'reason'              => $reason ?: 'Bulk activation',
+                'reference_id'        => $loc->location_code,
                 'modified_by'         => auth()->id(),
                 'modified_at'         => now(),
             ]);
@@ -621,25 +1014,34 @@ class StorageLocationController extends Controller
 
     public function exportCsv(Request $request)
     {
-        $query = StorageLocation::with(['warehouse:id,code,name', 'locationType:id,name', 'parent:id,location_code']);
+        $query = StorageLocation::with(['warehouse:id,code,name', 'locationType:id,name', 'parent:id,location_code', 'capacityUom:id,uom_code', 'createdByUser:id,name']);
         $this->applyListFilters($query, $request);
 
         return response()->streamDownload(function () use ($query) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Location ID', 'Location Code', 'Location Name', 'Warehouse', 'Type', 'Parent Code', 'Hierarchy Path', 'Inv Storage', 'Creation Type', 'Status']);
-            $query->orderBy('id')->chunkById(500, function ($rows) use ($out) {
+            fputcsv($out, [
+                'Location ID', 'Warehouse Code', 'Warehouse Name', 'Location Code', 'Location Name',
+                'Location Type', 'Parent Location', 'Hierarchy Path', 'Inventory Storage Allowed',
+                'Capacity', 'Capacity UOM', 'Creation Type', 'Status', 'Created Date', 'Created By',
+            ]);
+            $query->orderBy('storage_locations.id')->chunkById(500, function ($rows) use ($out) {
                 foreach ($rows as $r) {
                     fputcsv($out, [
                         $r->id,
+                        $r->warehouse?->code ?? '-',
+                        $r->warehouse?->name ?? '-',
                         $r->location_code,
                         $r->name,
-                        $r->warehouse?->name,
                         $r->locationType?->name ?? '-',
                         $r->parent?->location_code ?? 'Warehouse Root',
-                        $r->hierarchy_path,
+                        $r->full_hierarchy,
                         $r->is_inventory_storage ? 'Yes' : 'No',
+                        $r->capacity !== null ? (float) $r->capacity : '',
+                        $r->capacityUom?->uom_code ?? '',
                         $r->creation_type ?? 'Manual',
                         $r->status,
+                        $r->created_at?->format('Y-m-d H:i:s'),
+                        $r->createdByUser?->name ?? 'System',
                     ]);
                 }
             });
@@ -650,75 +1052,256 @@ class StorageLocationController extends Controller
     public function parentCandidates(Request $request, Warehouse $warehouse)
     {
         $search = trim((string) $request->input('q'));
-        $rows = StorageLocation::with('locationType:id,name')
-            ->where('warehouse_id', $warehouse->id)
-            ->where('status', 'Active')
-            ->where(fn ($q) => $q->whereNull('location_type_id')->orWhereHas('locationType', fn ($lt) => $lt->where('can_have_children', true)))
-            ->when($search, fn ($q) => $q->where(fn ($sq) => $sq->whereLike('location_code', "%{$search}%")->orWhereLike('name', "%{$search}%")))
-            ->orderBy('location_code')
-            ->limit(150)
-            ->get(['id', 'location_code', 'name', 'location_type_id'])
-            ->map(fn ($p) => [
-                'id'    => $p->id,
-                'label' => "{$p->location_code} — {$p->name}" . ($p->locationType ? " ({$p->locationType->name})" : ''),
-            ]);
+        $selectedParentId = $request->filled('selected_parent_id') ? (int) $request->input('selected_parent_id') : null;
+        $locType = $request->filled('location_type_id') ? LocationType::find((int) $request->input('location_type_id')) : null;
 
-        return response()->json(['parents' => $rows]);
+        $expectedParentTypeId = null;
+        $expectedParentType = null;
+        $isRootOnly = false;
+        $rule = null;
+
+        if ($locType) {
+            $rule = $this->resolveExpectedParentTypeRule($warehouse, $locType);
+            $expectedParentTypeId = $rule['expected_parent_type_id'];
+            $expectedParentType = $rule['expected_parent_type'];
+            $isRootOnly = ($expectedParentTypeId === null);
+        } elseif ($request->filled('parent_location_type_id')) {
+            $expectedParentTypeId = (int) $request->input('parent_location_type_id');
+            $expectedParentType = LocationType::find($expectedParentTypeId);
+        }
+
+        $rows = collect();
+        if (!$isRootOnly) {
+            $query = StorageLocation::with('locationType:id,name')
+                ->where('warehouse_id', $warehouse->id)
+                ->where('status', 'Active')
+                ->when($expectedParentTypeId !== null, function ($q) use ($expectedParentTypeId) {
+                    $q->where('location_type_id', $expectedParentTypeId)
+                      ->whereHas('locationType', fn ($lt) => $lt->where('can_have_children', true));
+                }, function ($q) {
+                    $q->where(fn ($sq) => $sq->whereNull('location_type_id')->orWhereHas('locationType', fn ($lt) => $lt->where('can_have_children', true)));
+                })
+                ->when($search !== '', fn ($q) => $q->where(fn ($sq) => $sq->whereLike('location_code', "%{$search}%")->orWhereLike('name', "%{$search}%")))
+                ->orderBy('location_code')
+                ->limit(150);
+
+            $models = $query->get(['id', 'location_code', 'name', 'location_type_id']);
+
+            if ($search === '' && $selectedParentId && !$models->contains('id', $selectedParentId)) {
+                $extra = StorageLocation::with('locationType:id,name')
+                    ->where('warehouse_id', $warehouse->id)
+                    ->where('status', 'Active')
+                    ->when($expectedParentTypeId !== null, fn ($q) => $q->where('location_type_id', $expectedParentTypeId))
+                    ->where('id', $selectedParentId)
+                    ->first(['id', 'location_code', 'name', 'location_type_id']);
+                if ($extra) {
+                    $models->prepend($extra);
+                }
+            }
+
+            $rows = $models->map(fn ($p) => [
+                'id'               => $p->id,
+                'location_code'    => $p->location_code,
+                'name'             => $p->name,
+                'location_type_id' => $p->location_type_id,
+                'label'            => "{$p->location_code} — {$p->name}" . ($p->locationType ? " ({$p->locationType->name})" : ''),
+            ])->values();
+        }
+
+        return response()->json([
+            'parents'                   => $rows,
+            'requires_parent'           => $expectedParentTypeId !== null,
+            'is_root_only'              => $isRootOnly,
+            'expected_parent_type_id'   => $expectedParentTypeId,
+            'expected_parent_type_name' => $expectedParentType?->name,
+            'allow_inventory_storage'   => $locType ? (bool) ($rule['allow_inventory_storage'] ?? $locType->allow_inventory_storage) : null,
+            'type_allows_inventory'     => $locType ? (bool) $locType->allow_inventory_storage : null,
+            'warehouse_code'            => $warehouse->code,
+        ]);
+    }
+
+    public function nextCode(Request $request)
+    {
+        $warehouseId = (int) $request->input('warehouse_id');
+        $locationTypeId = (int) $request->input('location_type_id');
+        $parentId = $request->filled('parent_location_id') ? (int) $request->input('parent_location_id') : null;
+
+        if (!$warehouseId || !$locationTypeId) {
+            return response()->json(['next_code' => '', 'hierarchy_path' => '']);
+        }
+
+        $warehouse = Warehouse::find($warehouseId);
+        $locType = LocationType::find($locationTypeId);
+        if (!$warehouse || !$locType) {
+            return response()->json(['next_code' => '', 'hierarchy_path' => '']);
+        }
+
+        $parent = $parentId
+            ? StorageLocation::where('warehouse_id', $warehouse->id)->find($parentId)
+            : null;
+
+        $code = $this->generateNextCode($warehouse, $locType, $parent);
+        $path = ($parent ? ($parent->hierarchy_path ?: $parent->location_code) : $warehouse->code) . ' > ' . $code;
+
+        return response()->json([
+            'next_code'      => $code,
+            'hierarchy_path' => $path,
+        ]);
+    }
+
+    private function resolveExpectedParentTypeRule(Warehouse $warehouse, LocationType $locType): array
+    {
+        $activeStructure = WarehouseLocationStructure::with('activeDetails.locationType')
+            ->where('warehouse_id', $warehouse->id)
+            ->where('status', WarehouseLocationStructure::STATUS_ACTIVE)
+            ->orderByDesc('version_number')
+            ->first();
+
+        $detail = $activeStructure?->activeDetails?->firstWhere('location_type_id', $locType->id);
+        if ($detail) {
+            $expectedParentTypeId = $detail->parent_location_type_id ? (int) $detail->parent_location_type_id : null;
+            $allowInv = $locType->allow_inventory_storage ? (bool) $detail->allow_inventory_storage : false;
+        } else {
+            $expectedParentTypeId = $locType->parent_location_type_id ? (int) $locType->parent_location_type_id : null;
+            $allowInv = (bool) $locType->allow_inventory_storage;
+        }
+
+        $expectedParentType = $expectedParentTypeId ? LocationType::find($expectedParentTypeId) : null;
+
+        return [
+            'expected_parent_type_id' => $expectedParentTypeId,
+            'expected_parent_type'    => $expectedParentType,
+            'structure'               => $activeStructure,
+            'structure_detail'        => $detail,
+            'allow_inventory_storage' => $allowInv,
+        ];
+    }
+
+    private function generateNextCode(Warehouse $warehouse, LocationType $locType, ?StorageLocation $parent = null): string
+    {
+        $rule = $this->resolveExpectedParentTypeRule($warehouse, $locType);
+        $detail = $rule['structure_detail'];
+
+        $prefixCode = $parent ? $parent->location_code : $warehouse->code;
+        $sep = $detail
+            ? ($detail->separator !== null ? $detail->separator : '-')
+            : ($locType->default_separator ?? '-');
+        $baseStart = $detail ? max(1, (int) $detail->starting_number) : 1;
+
+        $existingSiblings = StorageLocation::where('warehouse_id', $warehouse->id)
+            ->where('location_type_id', $locType->id)
+            ->when($parent, fn ($q) => $q->where('parent_location_id', $parent->id), fn ($q) => $q->whereNull('parent_location_id'))
+            ->count();
+
+        $seq = $baseStart + $existingSiblings;
+        do {
+            $seg = $detail
+                ? $detail->formatSegment($seq)
+                : $locType->formatSequenceNumber($seq);
+            $code = $prefixCode . $sep . $seg;
+            $seq++;
+        } while (StorageLocation::where('warehouse_id', $warehouse->id)->where('location_code', $code)->exists());
+
+        return $code;
     }
 
     private function applyListFilters($query, Request $request): void
     {
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
-                $q->whereLike('name', "%{$search}%")
-                    ->orWhereLike('location_code', "%{$search}%")
-                    ->orWhereLike('hierarchy_path', "%{$search}%");
+                $q->whereLike('storage_locations.name', "%{$search}%")
+                    ->orWhereLike('storage_locations.location_code', "%{$search}%")
+                    ->orWhereLike('storage_locations.hierarchy_path', "%{$search}%");
             });
         }
 
         if ($warehouseId = $request->input('warehouse_id')) {
-            $query->where('warehouse_id', $warehouseId);
+            $query->where('storage_locations.warehouse_id', $warehouseId);
         }
 
         if ($locationTypeId = $request->input('location_type_id')) {
-            $query->where('location_type_id', $locationTypeId);
+            $query->where('storage_locations.location_type_id', $locationTypeId);
         }
 
         if ($parentId = $request->input('parent_location_id')) {
-            $query->where('parent_location_id', $parentId);
+            $query->where('storage_locations.parent_location_id', $parentId);
         } elseif ($parentCode = trim((string) $request->input('parent_code'))) {
             $query->whereHas('parent', fn ($pq) => $pq->whereLike('location_code', "%{$parentCode}%"));
         }
 
+        if ($request->filled('is_inventory_storage')) {
+            $invAllow = $request->input('is_inventory_storage');
+            if ($invAllow === '1' || $invAllow === 'Yes') {
+                $query->where('storage_locations.is_inventory_storage', true);
+            } elseif ($invAllow === '0' || $invAllow === 'No') {
+                $query->where('storage_locations.is_inventory_storage', false);
+            }
+        }
+
         if ($status = $request->input('status')) {
-            $query->where('status', $status);
+            $query->where('storage_locations.status', $status);
         }
 
         if ($ver = $request->input('configuration_version')) {
-            $query->where('configuration_version', $ver);
+            $query->where('storage_locations.configuration_version', $ver);
         }
 
         if ($invStatus = $request->input('inventory_status')) {
+            $stockExpr = $this->activeStockExpr();
             $occupiedIds = StockLot::query()
-                ->whereNotNull('storage_location_id')
-                ->where(fn ($q) => $q->where('available_qty', '>', 0)->orWhere('reserved_qty', '>', 0))
-                ->distinct()
-                ->select('storage_location_id');
+                ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+                ->whereNotNull('stock_lots.storage_location_id')
+                ->where(function ($q) {
+                    $q->whereNull('stock_lots.material_id')
+                      ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+                })
+                ->groupBy('stock_lots.storage_location_id')
+                ->havingRaw("{$stockExpr} > 0")
+                ->select('stock_lots.storage_location_id');
 
             if ($invStatus === 'Not Applicable') {
-                $query->where('is_inventory_storage', false);
+                $query->where('storage_locations.is_inventory_storage', false);
             } elseif ($invStatus === 'Occupied') {
-                $query->where('is_inventory_storage', true)->whereIn('id', $occupiedIds);
+                $query->where('storage_locations.is_inventory_storage', true)
+                    ->whereIn('storage_locations.id', $occupiedIds);
             } elseif ($invStatus === 'Empty') {
-                $query->where('is_inventory_storage', true)->whereNotIn('id', $occupiedIds);
+                $query->where('storage_locations.is_inventory_storage', true)
+                    ->whereNotIn('storage_locations.id', $occupiedIds);
+            } elseif ($invStatus === 'Partially Occupied') {
+                $sub = $this->nonDraftStockTotalsQuery();
+                $query->where('storage_locations.is_inventory_storage', true)
+                    ->whereNotNull('storage_locations.capacity')
+                    ->where('storage_locations.capacity', '>', 0)
+                    ->whereIn('storage_locations.id', function ($q) use ($sub) {
+                        $q->select('sl.id')
+                            ->from('storage_locations as sl')
+                            ->joinSub($sub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'sl.id'))
+                            ->whereNotNull('sl.capacity')
+                            ->where('sl.capacity', '>', 0)
+                            ->where('st.total_qty', '>', 0)
+                            ->whereColumn('st.total_qty', '<', 'sl.capacity');
+                    });
+            } elseif ($invStatus === 'Full') {
+                $sub = $this->nonDraftStockTotalsQuery();
+                $query->where('storage_locations.is_inventory_storage', true)
+                    ->whereNotNull('storage_locations.capacity')
+                    ->where('storage_locations.capacity', '>', 0)
+                    ->whereIn('storage_locations.id', function ($q) use ($sub) {
+                        $q->select('sl.id')
+                            ->from('storage_locations as sl')
+                            ->joinSub($sub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'sl.id'))
+                            ->whereNotNull('sl.capacity')
+                            ->where('sl.capacity', '>', 0)
+                            ->whereColumn('st.total_qty', '>=', 'sl.capacity');
+                    });
             }
         }
 
         if ($from = $request->input('created_from')) {
-            $query->whereDate('created_at', '>=', $from);
+            $query->whereDate('storage_locations.created_at', '>=', $from);
         }
         if ($to = $request->input('created_to')) {
-            $query->whereDate('created_at', '<=', $to);
+            $query->whereDate('storage_locations.created_at', '<=', $to);
         }
     }
 

@@ -75,30 +75,21 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <form action="{{ route('recipe.toggle-status', $r) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            data-confirm-name="{{ $r->name }}"
-                                            onclick="confirmAction('Toggle status for ' + this.dataset.confirmName + '?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($r->status) }}">{{ $r->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($r->status) }}">{{ $r->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('recipe.builder.step', ['recipe' => $r->id, 'step' => 1]) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1" title="Recipe Builder"><i
-                                            class="bi bi-diagram-3"></i></a>
-                                    <a href="{{ route('recipe.show', $r) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View Summary"><i
-                                            class="bi bi-eye"></i></a>
-                                    <a href="{{ route('recipe.versions', $r) }}"
-                                        class="btn btn-sm btn-icon btn-outline-info me-1" title="Version History"><i
-                                            class="bi bi-clock-history"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('recipe.destroy', $r) }}"
-                                        data-name="{{ $r->recipe_name ?? $r->name }}" title="Delete"><i
-                                            class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('recipe.show', $r) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View Summary & Versions"><i
+                                                class="bi bi-eye"></i></a>
+                                        <a href="{{ route('recipe.builder.step', ['recipe' => $r->id, 'step' => 1]) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Recipe Builder"><i
+                                                class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('recipe.destroy', $r) }}"
+                                            data-name="{{ $r->recipe_name ?? $r->name }}" title="Delete"><i
+                                                class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

@@ -65,11 +65,13 @@
                         <td>{{ $grn->invoice_number ?? '-' }}</td>
                         <td><code>{{ $grn->vehicle_number ?? '-' }}</code></td>
                         <td><span class="badge-status badge-status-{{ strtolower($grn->status) }}">{{ $grn->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('purchase.grn.show', $grn) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View GRN"><i class="bi bi-eye"></i></a>
-                            @if($grn->status !== 'Cancelled')
-                                <a href="{{ route('purchase.grn.edit', $grn) }}" class="btn btn-sm btn-icon btn-outline-primary" title="Edit GRN"><i class="bi bi-pencil"></i></a>
-                            @endif
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('purchase.grn.show', $grn) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View GRN"><i class="bi bi-eye"></i></a>
+                                @if($grn->status !== 'Cancelled')
+                                    <a href="{{ route('purchase.grn.edit', $grn) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit GRN"><i class="bi bi-pencil"></i></a>
+                                @endif
+                            </div>
                         </td>
                     </tr>
                     @empty

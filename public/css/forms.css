@@ -190,9 +190,32 @@ label .text-danger {
     font-size: 13px !important;
 }
 
+.form-control.form-control-sm {
+    padding: 0 10px !important;
+}
+
 .form-select.form-select-sm {
-    padding: 0 32px 0 10px !important;
-    background-position: right 10px center !important;
+    padding: 0 28px 0 10px !important;
+    background-position: right 8px center !important;
+}
+
+/* GST Registrations Repeater Table compact sizing so Code & Status never clip */
+.gst-registrations-card table.table thead th {
+    padding: 10px 8px !important;
+}
+
+.gst-registrations-card table.table tbody td {
+    padding: 8px 8px !important;
+}
+
+.gst-registrations-card .gst-row-code {
+    padding: 0 6px !important;
+    min-width: 56px !important;
+}
+
+.gst-registrations-card select.form-select-sm {
+    padding: 0 26px 0 10px !important;
+    background-position: right 8px center !important;
 }
 
 textarea.form-control {
@@ -445,7 +468,7 @@ td:first-child:not([colspan]):not(.text-dark):not(.fw-semibold):not(.fw-bold),
 }
 
 .badge-status-active::before,
-.badge-active::before {
+.badge-active:not(:has(.badge-dot))::before {
     content: "" !important;
     display: inline-block !important;
     width: 6px !important;
@@ -470,7 +493,7 @@ td:first-child:not([colspan]):not(.text-dark):not(.fw-semibold):not(.fw-bold),
 }
 
 .badge-status-inactive::before,
-.badge-inactive::before {
+.badge-inactive:not(:has(.badge-dot))::before {
     content: "" !important;
     display: inline-block !important;
     width: 6px !important;
@@ -775,4 +798,33 @@ button.btn-outline-danger:hover {
 .dropdown-menu .dropdown-item:active {
     background-color: #059669 !important;
     color: #ffffff !important;
+}
+
+/* --- Keep table row action buttons cleanly in one horizontal line across all masters & modules --- */
+table.table td:has(> .btn-icon),
+table.table td:has(> a.btn-sm, > button.btn-sm),
+table.table td.text-end:has(.btn-icon, .btn-action-edit, .btn-action-delete),
+table.table td .table-actions-inline {
+    white-space: nowrap !important;
+}
+
+table.table td:has(> .btn-icon, > form > .btn-icon) > *,
+table.table td.text-end:has(.btn-icon, .btn-action-edit, .btn-action-delete) > * {
+    vertical-align: middle;
+}
+
+table.table td .d-inline-flex {
+    flex-wrap: nowrap !important;
+    white-space: nowrap !important;
+}
+
+table.table td .d-inline-flex form {
+    margin: 0 !important;
+    display: inline-flex !important;
+    flex-shrink: 0;
+}
+
+table.table td .d-inline-flex .btn-icon,
+table.table td .d-inline-flex .btn-sm {
+    flex-shrink: 0;
 }

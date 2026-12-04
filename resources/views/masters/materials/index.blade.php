@@ -166,27 +166,11 @@
                             @if($mat->createdByUser)<div class="text-muted">{{ $mat->createdByUser->name }}</div>@endif
                         </td>
                         <td data-label="Actions" class="text-end text-nowrap">
-                            <a href="{{ route('masters.materials.show', $mat) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                            <a href="{{ route('masters.materials.edit', $mat) }}" class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                            @if($mStatus === 'Draft')
-                                <form action="{{ route('masters.materials.finalize', $mat) }}" method="POST" class="d-inline">
-                                    @csrf
-                                    <button type="button" class="btn btn-sm btn-icon btn-outline-success me-1" title="Finalize Material"
-                                        onclick="confirmAction('Finalize material {{ addslashes($mat->name) }} and post initial stock if configured?', this.closest('form'))">
-                                        <i class="bi bi-check2-circle"></i>
-                                    </button>
-                                </form>
-                                <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('masters.materials.destroy', $mat) }}" data-name="{{ $mat->name }}" title="Delete Draft"><i class="bi bi-trash"></i></button>
-                            @else
-                                <form action="{{ route('masters.materials.toggle-status', $mat) }}" method="POST" class="d-inline">
-                                    @csrf
-                                    @php $nextAction = $mat->status === 'Active' ? 'deactivate' : 'activate'; @endphp
-                                    <button type="button" class="btn btn-sm btn-icon {{ $mat->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }}" title="{{ ucfirst($nextAction) }}"
-                                        onclick="confirmAction('Do you want to {{ $nextAction }} material {{ addslashes($mat->name) }}?', this.closest('form'))">
-                                        <i class="bi {{ $mat->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
-                                    </button>
-                                </form>
-                            @endif
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('masters.materials.show', $mat) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                <a href="{{ route('masters.materials.edit', $mat) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('masters.materials.destroy', $mat) }}" data-name="{{ $mat->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                            </div>
                         </td>
                     </tr>
                     @empty

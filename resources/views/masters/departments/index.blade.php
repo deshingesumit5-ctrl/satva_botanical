@@ -54,13 +54,18 @@
                                 <td>{{ $d->plant ? $d->plant->name : 'All Plants' }}</td>
                                 <td>{{ $d->department_head ?? '-' }}</td>
                                 <td><x-status-badge :status="$d->status" /></td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.departments.edit', $d) }}"
-                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit"><i
-                                            class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.departments.destroy', $d) }}" data-name="{{ $d->name }}"
-                                        title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.departments.show', $d) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i
+                                                class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.departments.edit', $d) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i
+                                                class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.departments.destroy', $d) }}" data-name="{{ $d->name }}"
+                                            title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty
@@ -102,7 +107,9 @@
                         <div class="mb-3"><label class="form-label small fw-semibold">Department Head</label><input
                                 type="text" name="department_head" class="form-control"
                                 placeholder="Name of Manager / Lead"></div>
-                        <div class="form-check"><input class="form-check-input" type="checkbox" name="status" value="Active"
+                        <div class="form-check">
+                            <input type="hidden" name="status" value="Inactive">
+                            <input class="form-check-input" type="checkbox" name="status" value="Active"
                                 id="dActive" checked><label class="form-check-label fw-semibold"
                                 for="dActive">Active</label></div>
                     </div>
@@ -124,8 +131,10 @@
                 <form id="editDeptForm" method="POST">
                     @csrf @method('PUT')
                     <div class="modal-body">
+                        <div class="mb-3"><label class="form-label small fw-semibold required">Code</label><input
+                                type="text" name="code" id="edCode" class="form-control" placeholder="e.g. DEPT-QC" required></div>
                         <div class="mb-3"><label class="form-label small fw-semibold required">Department Name</label><input
-                                type="text" name="name" id="edName" class="form-control" required></div>
+                                type="text" name="name" id="edName" class="form-control" placeholder="e.g. Quality Control" required></div>
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Plant</label>
                             <select name="plant_id" id="edPlantId" class="form-select">
@@ -135,8 +144,10 @@
                             </select>
                         </div>
                         <div class="mb-3"><label class="form-label small fw-semibold">Department Head</label><input
-                                type="text" name="department_head" id="edHead" class="form-control"></div>
-                        <div class="form-check"><input class="form-check-input" type="checkbox" name="status" value="Active"
+                                type="text" name="department_head" id="edHead" class="form-control" placeholder="Name of Manager / Lead"></div>
+                        <div class="form-check">
+                            <input type="hidden" name="status" value="Inactive">
+                            <input class="form-check-input" type="checkbox" name="status" value="Active"
                                 id="edStatus"><label class="form-check-label fw-semibold" for="edStatus">Active</label>
                         </div>
                     </div>
@@ -156,8 +167,10 @@
                 .then(res => res.json())
                 .then(data => {
                     document.getElementById('editDeptForm').action = `/masters/departments/${id}`;
+                    document.getElementById('edCode').value = data.code || '';
                     document.getElementById('edName').value = data.name;
                     document.getElementById('edPlantId').value = data.plant_id || '';
+                    document.getElementById('edPlantId').dispatchEvent(new Event('change', { bubbles: true }));
                     document.getElementById('edHead').value = data.department_head || '';
                     document.getElementById('edStatus').checked = (data.status === 'Active');
                     new bootstrap.Modal(document.getElementById('editDeptModal')).show();

@@ -14,7 +14,7 @@ class QcTestController extends Controller
     {
         $query = QcTest::query();
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('test_name', "%{$search}%")
                     ->orWhereLike('test_code', "%{$search}%")
@@ -144,8 +144,8 @@ class QcTestController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(QcTest $qcTest)
     {
-        return redirect()->back();
+        return view('masters.qc-tests.show', compact('qcTest'));
     }
 }

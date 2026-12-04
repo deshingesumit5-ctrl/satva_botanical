@@ -21,13 +21,15 @@ class EmployeeController extends Controller
     {
         $query = Employee::with(['department', 'plant', 'defaultRole', 'user']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('employee_code', "%{$search}%")
                     ->orWhereLike('employee_name', "%{$search}%")
                     ->orWhereLike('designation', "%{$search}%")
                     ->orWhereLike('email', "%{$search}%")
-                    ->orWhereLike('mobile', "%{$search}%");
+                    ->orWhereLike('mobile', "%{$search}%")
+                    ->orWhereHas('department', fn ($dq) => $dq->whereLike('name', "%{$search}%"))
+                    ->orWhereHas('plant', fn ($pq) => $pq->whereLike('name', "%{$search}%"));
             });
         }
 

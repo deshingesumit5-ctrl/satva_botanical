@@ -19,7 +19,7 @@
                     @include('masters.locations._form')
                     <div class="d-flex justify-content-end gap-2 mt-4">
                         <a href="{{ route('masters.locations.index') }}" class="btn btn-light">Cancel</a>
-                        <button type="submit" class="btn btn-primary-sattva">Save Storage Location</button>
+                        <button type="submit" data-primary-submit="1" class="btn btn-primary-sattva">Save Storage Location</button>
                     </div>
                 </form>
             </div>

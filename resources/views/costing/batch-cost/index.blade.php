@@ -36,8 +36,10 @@
                         <td class="text-end">₹{{ number_format($c->utility_cost + $c->labor_cost, 2) }}</td>
                         <td class="text-end fw-bold text-dark">₹{{ number_format($c->total_cost, 2) }}</td>
                         <td class="text-end fw-bold text-success fs-6">₹{{ number_format($c->cost_per_unit, 2) }}</td>
-                        <td class="text-end">
-                            <a href="{{ route('costing.batch-cost.show', $c->batch) }}" class="btn btn-sm btn-icon btn-outline-secondary"><i class="bi bi-eye"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('costing.batch-cost.show', $c->batch) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                            </div>
                         </td>
                     </tr>
                     @empty

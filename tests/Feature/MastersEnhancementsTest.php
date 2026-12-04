@@ -150,6 +150,7 @@ class MastersEnhancementsTest extends TestCase
             'warehouse_id' => $wh->id,
             'structure_id' => $structure->id,
             'generation_type' => 'Incremental',
+            'generation_scope' => 'Full Configuration',
             'additional_count' => 4,
             'remarks' => 'Updated preview count',
             'action_mode' => 'preview',

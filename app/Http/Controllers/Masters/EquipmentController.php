@@ -16,16 +16,25 @@ class EquipmentController extends Controller
     {
         $query = Equipment::with(['capacityUom', 'plant', 'department']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
-                  ->orWhereLike('category', "%{$search}%");
+                  ->orWhereLike('category', "%{$search}%")
+                  ->orWhereLike('location', "%{$search}%")
+                  ->orWhereLike('equipment_status', "%{$search}%");
             });
         }
 
         if ($status = $request->input('status')) {
-            $query->where('status', $status);
+            if ($status === 'Maintenance') {
+                $query->where(function ($q) {
+                    $q->where('equipment_status', 'Under Maintenance')
+                      ->orWhere('status', 'Maintenance');
+                });
+            } else {
+                $query->where('status', $status);
+            }
         }
 
         if ($equipStatus = $request->input('equipment_status')) {
@@ -163,8 +172,9 @@ class EquipmentController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(Equipment $equipment)
     {
-        return redirect()->back();
+        $equipment->load(['plant', 'department', 'capacityUom']);
+        return view('masters.equipments.show', compact('equipment'));
     }
 }

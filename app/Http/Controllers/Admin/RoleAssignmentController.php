@@ -21,7 +21,7 @@ class RoleAssignmentController extends Controller
         $query = User::with(['employee.department', 'employee.defaultRole', 'role', 'department', 'roleMappings.role'])
             ->orderBy('name');
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('username', "%{$search}%")

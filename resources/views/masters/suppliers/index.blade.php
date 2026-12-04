@@ -40,7 +40,7 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-2">
+                    <div class="col-md-3">
                         <select name="state_id" class="form-select">
                             <option value="">All States</option>
                             @foreach($states ?? [] as $st)
@@ -48,11 +48,11 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="col-md-1">
+                    <div class="col-md-2">
                         <select name="gst_registered" class="form-select">
-                            <option value="">GST</option>
-                            <option value="1" {{ request('gst_registered') === '1' ? 'selected' : '' }}>Reg</option>
-                            <option value="0" {{ request('gst_registered') === '0' ? 'selected' : '' }}>Unreg</option>
+                            <option value="">All GST</option>
+                            <option value="1" {{ request('gst_registered') === '1' ? 'selected' : '' }}>Registered</option>
+                            <option value="0" {{ request('gst_registered') === '0' ? 'selected' : '' }}>Unregistered</option>
                         </select>
                     </div>
                     <div class="col-md-2">
@@ -66,7 +66,7 @@
                     <div class="col-md-2"><input type="text" name="city" value="{{ request('city') }}" class="form-control" placeholder="City"></div>
                     <div class="col-md-2"><input type="date" name="created_from" value="{{ request('created_from') }}" class="form-control" title="Created From"></div>
                     <div class="col-md-2"><input type="date" name="created_to" value="{{ request('created_to') }}" class="form-control" title="Created To"></div>
-                    <div class="col-md-6 d-flex justify-content-end gap-2">
+                    <div class="col-md-4 d-flex justify-content-end gap-2">
                         <button type="submit" class="btn btn-dark-filter px-4">Filter</button>
                         <a href="{{ route('masters.suppliers.index') }}" class="btn btn-outline-secondary">Reset</a>
                     </div>
@@ -121,21 +121,17 @@
                                 <td class="small">{{ $sup->stateMaster?->display_label ?? ($sup->state ?: '-') }}</td>
                                 <td class="small">{{ $creditDays !== null ? ($creditDays . ' Days') : ($sup->payment_terms ?: '-') }}</td>
                                 <td>
-                                    <form action="{{ route('masters.suppliers.toggle-status', $sup) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $sup->name }}?', this.closest('form'))">
-                                            <span class="badge-status badge-status-{{ $effStatus === 'Active' ? 'active' : 'inactive' }}">{{ $effStatus }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ $effStatus === 'Active' ? 'active' : 'inactive' }}">{{ $effStatus }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('masters.suppliers.show', $sup) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('masters.suppliers.edit', $sup) }}" class="btn btn-sm btn-icon btn-outline-primary me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.suppliers.destroy', $sup) }}" data-name="{{ $sup->name }}" title="Delete">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.suppliers.show', $sup) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.suppliers.edit', $sup) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.suppliers.destroy', $sup) }}" data-name="{{ $sup->name }}" title="Delete">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

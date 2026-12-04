@@ -23,7 +23,7 @@ check.
 
 These hold across models and hosts. The runtime enforces the
 machine-checkable ones at hook level; the rest are on you.
-
+S
 1. **Ground before mutating.** Read the target, its tests, and its callers
    before editing. Never act on assumed file state.
 2. **Stay in declared scope.** Writes outside `allowed_write_scope` are

@@ -70,17 +70,13 @@
                                 <td class="text-center"><span class="badge {{ $lt->allow_inventory_storage ? 'bg-success-subtle text-success-emphasis' : 'bg-secondary-subtle text-secondary-emphasis' }}">{{ $lt->allow_inventory_storage ? 'Yes' : 'No' }}</span></td>
                                 <td><x-status-badge :status="$lt->status" /></td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('masters.location-types.show', $lt) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('masters.location-types.edit', $lt) }}" class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                                    <form action="{{ route('masters.location-types.toggle-status', $lt) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="submit" class="btn btn-sm btn-icon {{ $lt->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }} me-1" title="{{ $lt->status === 'Active' ? 'Deactivate' : 'Activate' }}">
-                                            <i class="bi {{ $lt->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.location-types.show', $lt) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.location-types.edit', $lt) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('masters.location-types.destroy', $lt) }}" data-name="{{ $lt->name }}" title="Delete">
+                                            <i class="bi bi-trash"></i>
                                         </button>
-                                    </form>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('masters.location-types.destroy', $lt) }}" data-name="{{ $lt->name }}" title="Delete">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

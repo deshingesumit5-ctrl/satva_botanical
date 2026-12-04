@@ -35,7 +35,7 @@ class SupplierController extends Controller
     {
         $query = Supplier::with(['stateMaster', 'defaultGstRegistration', 'activeCommercialTerm', 'items.material', 'items.product']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('display_name', "%{$search}%")
@@ -64,7 +64,7 @@ class SupplierController extends Controller
             $query->where('state_id', $stateId);
         }
 
-        if ($city = $request->input('city')) {
+        if ($city = trim((string) $request->input('city'))) {
             $query->whereLike('city', "%{$city}%");
         }
 
@@ -77,7 +77,11 @@ class SupplierController extends Controller
                 $query->where('supplier_status', $status);
             } else {
                 $query->where(function ($q) use ($status) {
-                    $q->where('supplier_status', $status)->orWhere('status', $status);
+                    $q->where('supplier_status', $status)
+                      ->orWhere(function ($sub) use ($status) {
+                          $sub->where(fn ($n) => $n->whereNull('supplier_status')->orWhere('supplier_status', ''))
+                              ->where('status', $status);
+                      });
                 });
             }
         }

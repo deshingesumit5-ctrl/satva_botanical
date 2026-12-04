@@ -15,7 +15,7 @@ class ProductCategoryController extends Controller
     {
         $query = ProductCategory::withCount('products');
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('code', "%{$search}%");
@@ -121,8 +121,9 @@ class ProductCategoryController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(ProductCategory $category)
     {
-        return redirect()->back();
+        $category->loadCount('products');
+        return view('masters.categories.show', compact('category'));
     }
 }

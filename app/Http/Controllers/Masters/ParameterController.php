@@ -14,11 +14,12 @@ class ParameterController extends Controller
     {
         $query = Parameter::query();
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
-                  ->orWhereLike('uom', "%{$search}%");
+                  ->orWhereLike('uom', "%{$search}%")
+                  ->orWhereLike('parameter_type', "%{$search}%");
             });
         }
 
@@ -142,8 +143,8 @@ class ParameterController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(Parameter $parameter)
     {
-        return redirect()->back();
+        return view('masters.parameters.show', compact('parameter'));
     }
 }

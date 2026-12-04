@@ -13,11 +13,12 @@ class ActivityController extends Controller
     {
         $query = Activity::query();
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
-                  ->orWhereLike('activity_type', "%{$search}%");
+                  ->orWhereLike('activity_type', "%{$search}%")
+                  ->orWhereLike('description', "%{$search}%");
             });
         }
 
@@ -122,8 +123,8 @@ class ActivityController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(Activity $activity)
     {
-        return redirect()->back();
+        return view('masters.activities.show', compact('activity'));
     }
 }

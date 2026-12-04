@@ -87,28 +87,25 @@
                                 <td><span class="badge bg-light text-dark border">{{ $u->role->name ?? '-' }}</span></td>
                                 <td class="small text-muted">{{ $u->last_login_at?->format('d-m-Y H:i') ?? 'Never' }}</td>
                                 <td>
-                                    <form action="{{ route('admin.users.toggle-status', $u) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle active status for {{ $u->name }}?', this.closest('form'))">
-                                            <span class="badge-status badge-status-{{ $displayStatus === 'Active' ? 'active' : 'inactive' }}">{{ $displayStatus }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ $displayStatus === 'Active' ? 'active' : 'inactive' }}">{{ $displayStatus }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('admin.users.edit', $u) }}" class="btn btn-sm btn-icon btn-outline-primary me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                                    <form action="{{ route('admin.users.reset-password', $u) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        <button type="button" class="btn btn-sm btn-icon btn-outline-warning me-1" title="Reset Password"
-                                            onclick="confirmAction('Reset password for {{ $u->username }}?', this.closest('form'))">
-                                            <i class="bi bi-key"></i>
-                                        </button>
-                                    </form>
-                                    @if($u->id !== auth()->id())
-                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                            data-url="{{ route('admin.users.destroy', $u) }}" data-name="{{ $u->name }}"
-                                            title="Delete"><i class="bi bi-trash"></i></button>
-                                    @endif
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('admin.users.show', $u) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('admin.users.edit', $u) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        @if($u->id !== auth()->id())
+                                            <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                                data-url="{{ route('admin.users.destroy', $u) }}" data-name="{{ $u->name }}"
+                                                title="Delete"><i class="bi bi-trash"></i></button>
+                                        @endif
+                                        <form action="{{ route('admin.users.reset-password', $u) }}" method="POST" class="d-inline">
+                                            @csrf
+                                            <button type="button" class="btn btn-sm btn-icon btn-outline-warning" title="Reset Password"
+                                                onclick="confirmAction('Reset password for {{ $u->username }}?', this.closest('form'))">
+                                                <i class="bi bi-key"></i>
+                                            </button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

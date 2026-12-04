@@ -26,7 +26,7 @@ class WipController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereLike('wip_number', "%{$search}%")
                   ->orWhereHas('batch', function ($bq) use ($search) {
-                      $bq->whereLike('batch_no', "%{$search}%");
+                      $bq->whereLike('batch_number', "%{$search}%");
                   });
             });
         }

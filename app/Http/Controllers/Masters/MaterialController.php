@@ -53,7 +53,19 @@ class MaterialController extends Controller
         }
 
         if ($matStatus = $request->input('material_status')) {
-            $query->where('material_status', $matStatus);
+            if ($matStatus === 'Finalized') {
+                $query->where(function ($q) {
+                    $q->where('material_status', 'Finalized')
+                      ->orWhere(fn ($sub) => $sub->whereNull('material_status')->where('status', 'Active'));
+                });
+            } elseif ($matStatus === 'Inactive') {
+                $query->where(function ($q) {
+                    $q->where('material_status', 'Inactive')
+                      ->orWhere(fn ($sub) => $sub->whereNull('material_status')->where('status', 'Inactive'));
+                });
+            } else {
+                $query->where('material_status', $matStatus);
+            }
         } elseif ($status = $request->input('status')) {
             $query->where('status', $status);
         }

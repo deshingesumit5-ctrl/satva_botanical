@@ -27,7 +27,11 @@
                 <form action="{{ route('masters.bulk-locations.update', $log) }}" method="POST" id="bulkGenForm">
                     @csrf
                     @method('PUT')
-                    @include('masters.bulk-locations._form', ['isEdit' => true, 'isPreviewEditable' => $isPreviewEditable])
+                    @include('masters.bulk-locations._form', [
+                        'isEdit'             => true,
+                        'isPreviewEditable'  => $isPreviewEditable,
+                        'nextGenerationCode' => $nextGenerationCode ?? $log->generation_code,
+                    ])
                 </form>
             </div>
         </div>

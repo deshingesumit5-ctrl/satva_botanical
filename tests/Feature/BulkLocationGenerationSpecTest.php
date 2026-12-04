@@ -171,4 +171,166 @@ class BulkLocationGenerationSpecTest extends TestCase
         $this->assertEquals(3160, $done->generated_count);
         $this->assertEquals(3160, StorageLocation::where('warehouse_id', $wh->id)->count());
     }
+
+    public function test_bulk_location_modal_fields_warehouse_config_validation_and_recursive_incremental_counts(): void
+    {
+        $wh = Warehouse::create([
+            'code' => 'WH-SPEC-' . substr(uniqid(), -4),
+            'name' => 'Spec Alignment WH',
+            'type' => 'Raw Material',
+            'detailed_location_tracking' => true,
+            'status' => 'Active',
+        ]);
+
+        $rack = LocationType::where('code', 'RACK')->firstOrFail();
+        $floor = LocationType::where('code', 'FLOOR')->firstOrFail();
+        $bin = LocationType::where('code', 'BIN')->firstOrFail();
+        $pallet = LocationType::where('code', 'PALLET')->firstOrFail();
+
+        $structSvc = app(LocationStructureService::class);
+        $structure = $structSvc->saveDraft([
+            'warehouse_id' => $wh->id,
+            'configuration_name' => 'Four Level Spec Layout',
+            'levels' => [
+                ['location_type_id' => $rack->id, 'parent_location_type_id' => null, 'hierarchy_sequence' => 1, 'number_of_children' => 1, 'location_code_prefix' => 'R', 'number_of_digits' => 3],
+                ['location_type_id' => $floor->id, 'parent_location_type_id' => $rack->id, 'hierarchy_sequence' => 2, 'number_of_children' => 2, 'location_code_prefix' => 'F', 'number_of_digits' => 2],
+                ['location_type_id' => $bin->id, 'parent_location_type_id' => $floor->id, 'hierarchy_sequence' => 3, 'number_of_children' => 3, 'location_code_prefix' => 'B', 'number_of_digits' => 3],
+                ['location_type_id' => $pallet->id, 'parent_location_type_id' => $bin->id, 'hierarchy_sequence' => 4, 'number_of_children' => 4, 'location_code_prefix' => 'P', 'number_of_digits' => 3, 'allow_inventory_storage' => 1],
+            ],
+        ], null, $this->admin);
+        $structure = $structSvc->activate($structure, $this->admin);
+
+        // Create view exposes preview GEN code, Draft badge, all 14 Section 5 fields, and 7 preview columns
+        $createRes = $this->actingAs($this->admin)->get(route('masters.bulk-locations.create'));
+        $createRes->assertStatus(200)
+            ->assertSee('Generation ID')
+            ->assertSee('Generation Status')
+            ->assertSee('Draft')
+            ->assertSee('Warehouse Code')
+            ->assertSee('Warehouse Name')
+            ->assertSee('Configuration ID')
+            ->assertSee('Configuration Name')
+            ->assertSee('Configuration Version')
+            ->assertSee('Generation Type')
+            ->assertSee('Generation Scope')
+            ->assertSee('Expected Location Count')
+            ->assertSee('Existing Location Count')
+            ->assertSee('New Location Count')
+            ->assertSee('Generation Preview – Detail Grid')
+            ->assertSee('Number of Children per Parent')
+            ->assertSee('Expected Total Records')
+            ->assertSee('Existing Records')
+            ->assertSee('New Records');
+
+        // Modal sizing check in public/js/app.js
+        $appJs = file_get_contents(public_path('js/app.js'));
+        $this->assertMatchesRegularExpression("/path\.startsWith\('\/masters\/bulk-locations'\)[\s\S]{0,120}modal-xl/", $appJs);
+
+        // Validation: generation_scope is required
+        $this->actingAs($this->admin)->postJson(route('masters.bulk-locations.store'), [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'generation_type' => 'Initial',
+        ])->assertStatus(422)->assertJsonValidationErrors(['generation_scope']);
+
+        // Initial generation preview & execution persists expected_count, existing_count, new_count
+        $this->actingAs($this->admin)->postJson(route('masters.bulk-locations.store'), [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'generation_type' => 'Initial',
+            'generation_scope' => 'Full Configuration',
+            'action_mode' => 'start',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        // 1 Rack + 2 Floors + 6 Bins + 24 Pallets = 33
+        $initLog = LocationGenerationLog::where('warehouse_id', $wh->id)->latest('id')->firstOrFail();
+        $this->assertEquals('Full Configuration', $initLog->generation_scope);
+        $this->assertEquals(33, $initLog->expected_count);
+        $this->assertEquals(0, $initLog->existing_count);
+        $this->assertEquals(33, $initLog->new_count);
+        $this->assertEquals(33, $initLog->generated_count);
+
+        // warehouseConfig includes hierarchy_sequence, per-level existing_count, excludes leaf Pallets from parents, and filters by parent_search
+        $cfgRes = $this->actingAs($this->admin)->getJson(route('masters.bulk-locations.warehouse-config', [
+            'warehouse' => $wh->id,
+            'structure_id' => $structure->id,
+        ]));
+        $cfgRes->assertStatus(200)
+            ->assertJsonPath('selected_structure_id', $structure->id)
+            ->assertJsonPath('structures.0.levels.0.hierarchy_sequence', 1)
+            ->assertJsonPath('structures.0.levels.0.existing_count', 1)
+            ->assertJsonPath('structures.0.levels.1.existing_count', 2)
+            ->assertJsonPath('structures.0.levels.2.existing_count', 6)
+            ->assertJsonPath('structures.0.levels.3.existing_count', 24);
+
+        // 1 Rack + 2 Floors + 6 Bins = 9 parents (Pallets excluded as leaf type)
+        $this->assertCount(9, $cfgRes->json('parents'));
+
+        $searchRes = $this->actingAs($this->admin)->getJson(route('masters.bulk-locations.warehouse-config', [
+            'warehouse' => $wh->id,
+            'structure_id' => $structure->id,
+            'parent_search' => 'F02',
+        ]));
+        $searchRes->assertStatus(200);
+        $this->assertGreaterThanOrEqual(1, count($searchRes->json('parents')));
+        $this->assertStringContainsString('F02', $searchRes->json('parents.0.label'));
+
+        // Incremental Selected Parent Location requires target_parent_location_id
+        $this->actingAs($this->admin)->postJson(route('masters.bulk-locations.store'), [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'generation_type' => 'Incremental',
+            'generation_scope' => 'Selected Parent Location',
+            'target_location_type_id' => $bin->id,
+            'additional_count' => 10,
+        ])->assertStatus(422)->assertJsonValidationErrors(['target_parent_location_id']);
+
+        // Incremental under F01: 10 Bins -> 40 Pallets -> 50 Total
+        $firstFloor = StorageLocation::where('warehouse_id', $wh->id)
+            ->where('location_code', $wh->code . '-R001-F01')
+            ->firstOrFail();
+
+        $this->actingAs($this->admin)->postJson(route('masters.bulk-locations.store'), [
+            'warehouse_id' => $wh->id,
+            'structure_id' => $structure->id,
+            'generation_type' => 'Incremental',
+            'generation_scope' => 'Selected Parent Location',
+            'target_parent_location_id' => $firstFloor->id,
+            'target_location_type_id' => $bin->id,
+            'additional_count' => 10,
+            'action_mode' => 'preview',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $incPreview = LocationGenerationLog::where('warehouse_id', $wh->id)->latest('id')->firstOrFail();
+        $this->assertEquals('Selected Parent Location', $incPreview->generation_scope);
+        $this->assertEquals(50, $incPreview->expected_count);
+        $this->assertEquals(30, $incPreview->existing_count); // 6 existing Bins + 24 existing Pallets
+        $this->assertEquals(50, $incPreview->new_count);
+        $this->assertEquals(10, $incPreview->level_progress_json[0]['new']);
+        $this->assertEquals(40, $incPreview->level_progress_json[1]['new']);
+
+        // Index screen shows new columns, filters, and quick actions
+        $indexRes = $this->actingAs($this->admin)->get(route('masters.bulk-locations.index', [
+            'warehouse_id' => $wh->id,
+            'configuration_version' => 1,
+        ]));
+        $indexRes->assertStatus(200)
+            ->assertSee($wh->code)
+            ->assertSee($wh->name)
+            ->assertSee('Four Level Spec Layout')
+            ->assertSee('Selected Parent Location')
+            ->assertSee(route('masters.bulk-locations.start', $incPreview), false)
+            ->assertSee(route('masters.locations.index', ['warehouse_id' => $wh->id]), false);
+
+        // Progress endpoint returns new fields; show view exposes live polling for Processing status
+        $incPreview->update(['status' => 'Processing', 'started_at' => now()]);
+        $this->actingAs($this->admin)->getJson(route('masters.bulk-locations.progress', $incPreview))
+            ->assertStatus(200)
+            ->assertJsonPath('existing_count', 30)
+            ->assertJsonPath('new_count', 50);
+
+        $this->actingAs($this->admin)->get(route('masters.bulk-locations.show', $incPreview))
+            ->assertStatus(200)
+            ->assertSee('setInterval(pollProgress, 2000)', false);
+    }
 }

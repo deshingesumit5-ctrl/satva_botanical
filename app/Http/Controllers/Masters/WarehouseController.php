@@ -25,7 +25,9 @@ class WarehouseController extends Controller
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('code', "%{$search}%")
                     ->orWhereLike('type', "%{$search}%")
-                    ->orWhereLike('city', "%{$search}%");
+                    ->orWhereLike('city', "%{$search}%")
+                    ->orWhereHas('warehouseType', fn ($tq) => $tq->whereLike('name', "%{$search}%"))
+                    ->orWhereHas('state', fn ($sq) => $sq->whereLike('state_name', "%{$search}%"));
             });
         }
 

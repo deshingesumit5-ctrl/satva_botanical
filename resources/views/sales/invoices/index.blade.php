@@ -66,12 +66,14 @@
                                 <td><span
                                         class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $inv->payment_status)) }}">{{ $inv->payment_status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('sales.invoices.show', $inv) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('sales.invoices.pdf', $inv) }}"
-                                        class="btn btn-sm btn-icon btn-outline-info" title="PDF Invoice"><i
-                                            class="bi bi-printer"></i></a>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('sales.invoices.show', $inv) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('sales.invoices.pdf', $inv) }}"
+                                            class="btn btn-sm btn-icon btn-outline-info" title="PDF Invoice"><i
+                                                class="bi bi-printer"></i></a>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

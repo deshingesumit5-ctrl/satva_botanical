@@ -20,7 +20,7 @@ class RoleController extends Controller
     {
         $query = Role::withCount(['users', 'permissions']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('role_name', "%{$search}%")
                     ->orWhereLike('role_code', "%{$search}%")
@@ -238,11 +238,10 @@ class RoleController extends Controller
         }
     }
 
-    public function show($id = null)
+    public function show(Role $role)
     {
-        if ($id) {
-            return redirect()->route('admin.roles.edit', $id);
-        }
-        return redirect()->route('admin.roles.index');
+        $role->loadCount(['permissions', 'users']);
+        $role->load('permissions');
+        return view('admin.roles.show', compact('role'));
     }
 }

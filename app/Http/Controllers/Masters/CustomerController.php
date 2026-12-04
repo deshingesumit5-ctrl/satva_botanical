@@ -18,14 +18,16 @@ class CustomerController extends Controller
     {
         $query = Customer::with(['stateMaster', 'defaultGstRegistration']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
                   ->orWhereLike('contact_person', "%{$search}%")
                   ->orWhereLike('email', "%{$search}%")
                   ->orWhereLike('mobile', "%{$search}%")
+                  ->orWhereLike('city', "%{$search}%")
                   ->orWhereLike('state', "%{$search}%")
+                  ->orWhereLike('pan', "%{$search}%")
                   ->orWhereLike('gstin', "%{$search}%")
                   ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%")->orWhereLike('gst_state_code', "%{$search}%"))
                   ->orWhereHas('gstRegistrations', fn ($gq) => $gq->whereLike('gstin', "%{$search}%"));

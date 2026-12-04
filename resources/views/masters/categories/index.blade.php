@@ -52,7 +52,7 @@
                             <th>Display Order</th>
                             <th>Total Products</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -65,22 +65,18 @@
                                 </td>
                                 <td>{{ $category->products_count ?? 0 }} Products</td>
                                 <td>
-                                    <form action="{{ route('masters.categories.toggle-status', $category) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $category->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($category->status) }}">{{ $category->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($category->status) }}">{{ $category->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.categories.edit', $category) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.categories.destroy', $category) }}"
-                                        data-name="{{ $category->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.categories.show', $category) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.categories.edit', $category) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.categories.destroy', $category) }}"
+                                            data-name="{{ $category->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

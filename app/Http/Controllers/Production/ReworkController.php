@@ -16,9 +16,9 @@ class ReworkController extends Controller
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('rework_number', "%{$search}%")
-                  ->orWhereLike('reason', "%{$search}%")
+                  ->orWhereLike('rework_reason', "%{$search}%")
                   ->orWhereHas('batch', function ($bq) use ($search) {
-                      $bq->whereLike('batch_no', "%{$search}%");
+                      $bq->whereLike('batch_number', "%{$search}%");
                   });
             });
         }

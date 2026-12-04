@@ -34,8 +34,10 @@
                         <td><span class="badge bg-light text-dark border">{{ $rw->targetStage->name ?? 'Re-crystallization' }}</span></td>
                         <td>{{ $rw->authorizedBy->name ?? 'QA Officer' }}</td>
                         <td><span class="badge-status badge-status-{{ strtolower($rw->status) }}">{{ $rw->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('production.rework.show', $rw) }}" class="btn btn-sm btn-icon btn-outline-secondary"><i class="bi bi-eye"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('production.rework.show', $rw) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                            </div>
                         </td>
                     </tr>
                     @empty

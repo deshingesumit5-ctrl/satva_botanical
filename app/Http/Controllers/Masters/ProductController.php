@@ -31,12 +31,14 @@ class ProductController extends Controller
     {
         $query = Product::with(['category', 'baseUom']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('product_code', "%{$search}%")
                     ->orWhereLike('hsn_code', "%{$search}%")
-                    ->orWhereLike('part_number', "%{$search}%");
+                    ->orWhereLike('part_number', "%{$search}%")
+                    ->orWhereLike('product_type', "%{$search}%")
+                    ->orWhereHas('category', fn ($cq) => $cq->whereLike('name', "%{$search}%"));
             });
         }
 

@@ -16,6 +16,15 @@
             <p class="page-subtitle">Material ID: #{{ $material->id }} | Code: {{ $material->material_code }} | Physical Type: {{ $material->material_type }}</p>
         </div>
         <div class="d-flex gap-2">
+            @if($mStatus === 'Draft')
+                <form action="{{ route('masters.materials.finalize', $material) }}" method="POST" class="d-inline">
+                    @csrf
+                    <button type="button" class="btn btn-success"
+                        onclick="confirmAction('Finalize material {{ addslashes($material->name) }} and post initial stock if configured?', this.closest('form'))">
+                        <i class="bi bi-check2-circle me-1"></i> Finalize
+                    </button>
+                </form>
+            @endif
             <a href="{{ route('masters.materials.edit', $material) }}" class="btn btn-primary-sattva"><i class="bi bi-pencil me-1"></i> Edit</a>
             <a href="{{ route('masters.materials.index') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Back</a>
         </div>

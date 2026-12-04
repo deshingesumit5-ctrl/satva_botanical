@@ -106,8 +106,8 @@
                         <input type="number" name="payment_terms_days" class="form-control" value="{{ old('payment_terms_days', $customer->payment_terms_days) }}">
                     </div>
                     <div class="col-md-3">
-                        <label class="form-label">Status</label>
-                        <select name="status" class="form-select">
+                        <label class="form-label required">Status</label>
+                        <select name="status" class="form-select" data-keep-select="1" required>
                             <option value="Active" {{ old('status', $customer->status) === 'Active' ? 'selected' : '' }}>Active</option>
                             <option value="Inactive" {{ old('status', $customer->status) === 'Inactive' ? 'selected' : '' }}>Inactive</option>
                         </select>

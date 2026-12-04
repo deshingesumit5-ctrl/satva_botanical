@@ -25,8 +25,13 @@ class CompanyController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereLike('company_name', "%{$search}%")
                     ->orWhereLike('company_code', "%{$search}%")
+                    ->orWhereLike('short_name', "%{$search}%")
                     ->orWhereLike('gstin', "%{$search}%")
-                    ->orWhereLike('city', "%{$search}%");
+                    ->orWhereLike('pan', "%{$search}%")
+                    ->orWhereLike('city', "%{$search}%")
+                    ->orWhereLike('state', "%{$search}%")
+                    ->orWhereHas('stateMaster', fn ($sq) => $sq->whereLike('state_name', "%{$search}%")->orWhereLike('gst_state_code', "%{$search}%"))
+                    ->orWhereHas('gstRegistrations', fn ($gq) => $gq->whereLike('gstin', "%{$search}%"));
             });
         }
 
@@ -125,6 +130,46 @@ class CompanyController extends Controller
         });
 
         return redirect()->route('masters.companies.index')->with('success', "Company '{$company->company_name}' updated successfully.");
+    }
+
+    public function destroy(CompanySetting $company)
+    {
+        if ($company->id === 1) {
+            if (request()->wantsJson()) {
+                return response()->json(['message' => 'Primary organization Company #1 cannot be deleted.'], 422);
+            }
+            return redirect()->back()->with('error', 'Primary organization Company #1 cannot be deleted.');
+        }
+
+        if ($company->plants()->exists() || $company->warehouses()->exists()) {
+            $msg = 'This company is linked to plants or warehouses and cannot be deleted. You can deactivate it.';
+            if (request()->wantsJson()) {
+                return response()->json(['message' => $msg], 422);
+            }
+            return redirect()->back()->with('error', $msg);
+        }
+
+        try {
+            $old = $company->load('gstRegistrations')->toArray();
+            $code = $company->company_code ?? 'COMP-' . $company->id;
+            $name = $company->company_name;
+
+            DB::transaction(function () use ($company, $old, $code) {
+                $company->delete();
+                AuditService::log('masters', $code, 'delete', $old, null, 'Deleted company');
+            });
+
+            if (request()->wantsJson()) {
+                return response()->json(['message' => "Company '{$name}' deleted successfully."]);
+            }
+
+            return redirect()->route('masters.companies.index')->with('success', "Company '{$name}' deleted successfully.");
+        } catch (\Throwable $e) {
+            if (request()->wantsJson()) {
+                return response()->json(['message' => 'Unable to delete this company because it is referenced by other records.'], 422);
+            }
+            return redirect()->back()->with('error', 'Unable to delete this company because it is referenced by other records.');
+        }
     }
 
     public function toggleStatus(CompanySetting $company)

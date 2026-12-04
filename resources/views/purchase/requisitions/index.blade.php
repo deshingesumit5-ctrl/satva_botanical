@@ -69,23 +69,25 @@
                                 <td><span
                                         class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $pr->status)) }}">{{ $pr->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('purchase.requisitions.show', $pr) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i
-                                            class="bi bi-eye"></i></a>
-                                    @if(in_array($pr->status, ['Draft', 'Rejected']))
-                                        <a href="{{ route('purchase.requisitions.edit', $pr) }}"
-                                            class="btn btn-sm btn-icon btn-outline-primary me-1" title="Edit"><i
-                                                class="bi bi-pencil"></i></a>
-                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                            data-url="{{ route('purchase.requisitions.destroy', $pr) }}"
-                                            data-name="{{ $pr->pr_number }}" title="Delete"><i class="bi bi-trash"></i></button>
-                                    @endif
-                                    @if($pr->status === 'Approved')
-                                        <a href="{{ route('purchase.orders.create', ['pr_id' => $pr->id]) }}"
-                                            class="btn btn-sm btn-outline-success me-1" title="Generate PO"><i
-                                                class="bi bi-cart-plus me-1"></i> Create PO</a>
-                                    @endif
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('purchase.requisitions.show', $pr) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i
+                                                class="bi bi-eye"></i></a>
+                                        @if(in_array($pr->status, ['Draft', 'Rejected']))
+                                            <a href="{{ route('purchase.requisitions.edit', $pr) }}"
+                                                class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i
+                                                    class="bi bi-pencil"></i></a>
+                                            <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                                data-url="{{ route('purchase.requisitions.destroy', $pr) }}"
+                                                data-name="{{ $pr->pr_number }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                        @endif
+                                        @if($pr->status === 'Approved')
+                                            <a href="{{ route('purchase.orders.create', ['pr_id' => $pr->id]) }}"
+                                                class="btn btn-sm btn-outline-success" title="Generate PO"><i
+                                                    class="bi bi-cart-plus me-1"></i> Create PO</a>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

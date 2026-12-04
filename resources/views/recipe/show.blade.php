@@ -13,6 +13,13 @@
         <div class="d-flex gap-2">
             <a href="{{ route('recipe.builder.step', ['recipe' => $recipe->id, 'step' => 1]) }}" class="btn btn-primary-sattva"><i class="bi bi-pencil me-1"></i> Open Builder</a>
             <a href="{{ route('recipe.versions', $recipe) }}" class="btn btn-outline-info"><i class="bi bi-clock-history me-1"></i> Versions</a>
+            <form action="{{ route('recipe.toggle-status', $recipe) }}" method="POST" class="d-inline">
+                @csrf
+                <button type="button" class="btn {{ $recipe->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }}"
+                    onclick="confirmAction('{{ $recipe->status === 'Active' ? 'Deactivate' : 'Activate' }} recipe {{ addslashes($recipe->name) }}?', this.closest('form'))">
+                    <i class="bi {{ $recipe->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }} me-1"></i> {{ $recipe->status === 'Active' ? 'Deactivate' : 'Activate' }}
+                </button>
+            </form>
             <a href="{{ route('recipe.index') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Back</a>
         </div>
     </div>

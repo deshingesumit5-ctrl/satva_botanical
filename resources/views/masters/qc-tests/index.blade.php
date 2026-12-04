@@ -46,7 +46,7 @@
                             <th>Standard Specification</th>
                             <th>Test Method</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -65,23 +65,19 @@
                                 </td>
                                 <td>{{ $test->test_method ?? 'In-House' }}</td>
                                 <td>
-                                    <form action="{{ route('masters.qc-tests.toggle-status', $test) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $test->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($test->status) }}">{{ $test->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($test->status) }}">{{ $test->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.qc-tests.edit', $test) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.qc-tests.destroy', $test) }}"
-                                        data-name="{{ $test->test_name ?? $test->name }}" title="Delete"><i
-                                            class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.qc-tests.show', $test) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.qc-tests.edit', $test) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.qc-tests.destroy', $test) }}"
+                                            data-name="{{ $test->test_name ?? $test->name }}" title="Delete"><i
+                                                class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

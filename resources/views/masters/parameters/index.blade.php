@@ -47,7 +47,7 @@
                             <th>Standard Range</th>
                             <th>Mandatory</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -73,22 +73,18 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <form action="{{ route('masters.parameters.toggle-status', $param) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $param->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($param->status) }}">{{ $param->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($param->status) }}">{{ $param->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.parameters.edit', $param) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.parameters.destroy', $param) }}"
-                                        data-name="{{ $param->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.parameters.show', $param) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.parameters.edit', $param) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.parameters.destroy', $param) }}"
+                                            data-name="{{ $param->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

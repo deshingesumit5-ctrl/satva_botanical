@@ -31,19 +31,24 @@
                     @forelse($plans as $idx => $plan)
                     <tr>
                         <td>{{ $plans->firstItem() + $idx }}</td>
-                        <td class="fw-bold text-success">{{ $plan->plan_no }}</td>
+                        <td class="fw-bold text-success">{{ $plan->plan_number ?? $plan->plan_no }}</td>
                         <td class="fw-semibold text-dark">{{ $plan->product->name ?? '-' }}</td>
                         <td>{{ $plan->planned_quantity }} {{ $plan->uom->symbol ?? 'KG' }}</td>
                         <td>{{ $plan->number_of_batches ?? $plan->batches()->count() }} Batches</td>
                         <td>
-                            {{ $plan->start_date ? \Carbon\Carbon::parse($plan->start_date)->format('d-m-Y') : '-' }} to
-                            {{ $plan->end_date ? \Carbon\Carbon::parse($plan->end_date)->format('d-m-Y') : '-' }}
+                            {{ ($plan->planned_start_date ?? $plan->start_date) ? \Carbon\Carbon::parse($plan->planned_start_date ?? $plan->start_date)->format('d-m-Y') : '-' }} to
+                            {{ ($plan->required_completion_date ?? $plan->end_date) ? \Carbon\Carbon::parse($plan->required_completion_date ?? $plan->end_date)->format('d-m-Y') : '-' }}
                         </td>
                         <td><span class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $plan->status)) }}">{{ $plan->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('production.plans.requirements', $plan) }}" class="btn btn-sm btn-icon btn-outline-info me-1" title="Material Requirements"><i class="bi bi-clipboard-check"></i></a>
-                            <a href="{{ route('production.plans.show', $plan) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                            <a href="{{ route('production.plans.edit', $plan) }}" class="btn btn-sm btn-icon btn-outline-primary" title="Edit"><i class="bi bi-pencil"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('production.plans.show', $plan) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                @if($plan->status === 'Draft')
+                                    <a href="{{ route('production.plans.edit', $plan) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('production.plans.destroy', $plan) }}" data-name="{{ $plan->plan_number ?? $plan->plan_no }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                @endif
+                                <a href="{{ route('production.plans.requirements', $plan) }}" class="btn btn-sm btn-icon btn-outline-info" title="Material Requirements"><i class="bi bi-clipboard-check"></i></a>
+                            </div>
                         </td>
                     </tr>
                     @empty

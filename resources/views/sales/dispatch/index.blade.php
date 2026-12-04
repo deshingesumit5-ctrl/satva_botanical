@@ -47,14 +47,16 @@
                                 <td>{{ $d->transport_details ?? '-' }} ({{ $d->vehicle_number ?? '-' }})</td>
                                 <td><span class="badge-status badge-status-{{ strtolower($d->status) }}">{{ $d->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('sales.dispatch.show', $d) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
-                                    @if(!$d->salesInvoice)
-                                        <a href="{{ route('sales.invoices.create', ['dispatch_id' => $d->id]) }}"
-                                            class="btn btn-sm btn-outline-primary" title="Generate Invoice"><i
-                                                class="bi bi-receipt me-1"></i> Invoice</a>
-                                    @endif
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('sales.dispatch.show', $d) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        @if(!$d->salesInvoice)
+                                            <a href="{{ route('sales.invoices.create', ['dispatch_id' => $d->id]) }}"
+                                                class="btn btn-sm btn-outline-primary" title="Generate Invoice"><i
+                                                    class="bi bi-receipt me-1"></i> Invoice</a>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

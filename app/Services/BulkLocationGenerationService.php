@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Jobs\GenerateLocationsJob;
 use App\Models\LocationGenerationError;
 use App\Models\LocationGenerationLog;
+use App\Models\LocationType;
 use App\Models\StorageLocation;
+use App\Models\StorageLocationAudit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocationStructure;
@@ -30,32 +32,61 @@ class BulkLocationGenerationService
             ]);
         }
 
-        $structure = WarehouseLocationStructure::with(['activeDetails.locationType', 'activeDetails.parentLocationType'])
-            ->where('warehouse_id', $warehouse->id)
-            ->findOrFail($data['structure_id']);
-
-        if (!in_array($structure->status, [WarehouseLocationStructure::STATUS_CONFIRMED, WarehouseLocationStructure::STATUS_ACTIVE], true)) {
-            throw ValidationException::withMessages([
-                'structure_id' => ['Only Confirmed or Active Location Structure Configurations can generate locations.'],
-            ]);
-        }
-
-        // Prevent concurrent active generation for the same warehouse + structure
-        $inFlight = LocationGenerationLog::where('warehouse_id', $warehouse->id)
-            ->where('structure_id', $structure->id)
-            ->whereIn('status', ['Queued', 'Processing'])
-            ->exists();
-        if ($inFlight) {
-            throw ValidationException::withMessages([
-                'structure_id' => ['A location generation process is already queued or running for this configuration.'],
-            ]);
-        }
-
         $genType = $data['generation_type'] ?? 'Initial';
-        $scope = $genType === 'Incremental' ? 'Selected Parent' : 'Full Configuration';
-        $details = $structure->activeDetails->sortBy('hierarchy_sequence')->values();
+        $generateDescendants = $genType === 'Initial'
+            ? true
+            : (array_key_exists('generate_descendants', $data) && $data['generate_descendants'] !== null && $data['generate_descendants'] !== ''
+                ? (bool) $data['generate_descendants']
+                : true);
 
-        if ($details->isEmpty()) {
+        $structure = null;
+        if (!empty($data['structure_id'])) {
+            $structure = WarehouseLocationStructure::with(['activeDetails.locationType', 'activeDetails.parentLocationType'])
+                ->where('warehouse_id', $warehouse->id)
+                ->findOrFail($data['structure_id']);
+
+            if (!in_array($structure->status, [WarehouseLocationStructure::STATUS_CONFIRMED, WarehouseLocationStructure::STATUS_ACTIVE], true)) {
+                throw ValidationException::withMessages([
+                    'structure_id' => ['Only Confirmed or Active Location Structure Configurations can generate locations.'],
+                ]);
+            }
+
+            $inFlight = LocationGenerationLog::where('warehouse_id', $warehouse->id)
+                ->where('structure_id', $structure->id)
+                ->whereIn('status', ['Queued', 'Processing'])
+                ->exists();
+            if ($inFlight) {
+                throw ValidationException::withMessages([
+                    'structure_id' => ['A location generation process is already queued or running for this configuration.'],
+                ]);
+            }
+        } elseif ($genType === 'Initial' || $generateDescendants) {
+            throw ValidationException::withMessages([
+                'structure_id' => ['Location Structure Configuration is required for Initial generation and when Generate Descendants is Yes.'],
+            ]);
+        }
+
+        $rawScope = $data['generation_scope'] ?? null;
+        if ($rawScope === 'Selected Parent') {
+            $rawScope = 'Selected Parent Location';
+        }
+
+        if ($genType === 'Initial') {
+            if ($rawScope !== null && $rawScope !== '' && $rawScope !== 'Full Configuration') {
+                throw ValidationException::withMessages([
+                    'generation_scope' => ['Initial Generation requires Full Configuration scope.'],
+                ]);
+            }
+            $scope = 'Full Configuration';
+        } else {
+            $scope = ($rawScope !== null && $rawScope !== '')
+                ? $rawScope
+                : (!empty($data['target_parent_location_id']) ? 'Selected Parent Location' : 'Full Configuration');
+        }
+
+        $details = $structure ? $structure->activeDetails->sortBy('hierarchy_sequence')->values() : collect();
+
+        if ($structure && $details->isEmpty() && ($genType === 'Initial' || $generateDescendants)) {
             throw ValidationException::withMessages([
                 'structure_id' => ['Selected structure has no active hierarchy levels.'],
             ]);
@@ -64,8 +95,11 @@ class BulkLocationGenerationService
         $targetParent = null;
         $targetChildTypeId = null;
         $additionalCount = null;
+        $startingNumber = null;
         $levelPreview = [];
         $expectedTotal = 0;
+        $existingTotal = 0;
+        $newTotal = 0;
 
         if ($genType === 'Initial') {
             $existingForStruct = StorageLocation::where('warehouse_id', $warehouse->id)
@@ -78,110 +112,235 @@ class BulkLocationGenerationService
             }
 
             foreach ($details as $d) {
+                $expectedCnt = (int) $d->expected_count;
                 $existingLevelCount = StorageLocation::where('warehouse_id', $warehouse->id)
                     ->where('structure_id', $structure->id)
                     ->where('location_type_id', $d->location_type_id)
                     ->count();
+                $newCnt = max(0, $expectedCnt - $existingLevelCount);
 
                 $levelPreview[] = [
+                    'hierarchy_sequence'      => (int) $d->hierarchy_sequence,
                     'location_type_id'        => $d->location_type_id,
                     'location_type_name'      => $d->locationType?->name ?? 'Level ' . $d->hierarchy_sequence,
                     'parent_location_type_id' => $d->parent_location_type_id,
                     'parent_name'             => $d->parentLocationType?->name ?? 'Warehouse (Root)',
-                    'children_per_parent'     => $d->number_of_children,
-                    'expected'                => (int) $d->expected_count,
+                    'children_per_parent'     => (int) $d->number_of_children,
+                    'starting_number'         => (int) $d->starting_number,
+                    'expected'                => $expectedCnt,
                     'existing'                => $existingLevelCount,
+                    'new'                     => $newCnt,
                     'generated'               => 0,
                     'failed'                  => 0,
                 ];
-                $expectedTotal += (int) $d->expected_count;
+                $expectedTotal += $expectedCnt;
+                $existingTotal += $existingLevelCount;
+                $newTotal += $newCnt;
             }
         } else {
-            // Incremental Generation (under a specific parent location, OR root-level warehouse additions if parent null and level selected)
-            $additionalCount = max(1, (int) ($data['additional_count'] ?? 0));
+            // Incremental Generation (Selected Parent Location, or Full Configuration root-level additions)
+            $additionalCount = (int) ($data['additional_count'] ?? 0);
             if ($additionalCount < 1) {
                 throw ValidationException::withMessages([
-                    'additional_count' => ['Additional location count must be at least 1.'],
+                    'additional_count' => ['Number of Locations must be at least 1.'],
                 ]);
             }
 
-            if (!empty($data['target_parent_location_id'])) {
-                $targetParent = StorageLocation::where('warehouse_id', $warehouse->id)
+            if ($scope === 'Selected Parent Location') {
+                if (empty($data['target_parent_location_id'])) {
+                    throw ValidationException::withMessages([
+                        'target_parent_location_id' => ['Parent Location is required when Generation Scope is Selected Parent Location.'],
+                    ]);
+                }
+
+                $targetParent = StorageLocation::with('locationType')
+                    ->where('warehouse_id', $warehouse->id)
                     ->where('status', 'Active')
                     ->findOrFail($data['target_parent_location_id']);
 
+                if ($targetParent->locationType && !$targetParent->locationType->can_have_children) {
+                    throw ValidationException::withMessages([
+                        'target_parent_location_id' => ["Selected parent '{$targetParent->location_code}' does not permit child locations."],
+                    ]);
+                }
+
                 $childLevels = $details->where('parent_location_type_id', $targetParent->location_type_id)->values();
-                if ($childLevels->isEmpty()) {
-                    throw ValidationException::withMessages([
-                        'target_parent_location_id' => ['Selected parent location has no configured child level in this structure.'],
-                    ]);
-                }
+                $firstChildDetail = null;
 
-                $firstChildDetail = !empty($data['target_location_type_id'])
-                    ? $childLevels->firstWhere('location_type_id', (int) $data['target_location_type_id'])
-                    : $childLevels->first();
+                if ($generateDescendants) {
+                    if ($childLevels->isEmpty()) {
+                        throw ValidationException::withMessages([
+                            'target_parent_location_id' => ['Selected parent location has no configured child level in this structure.'],
+                        ]);
+                    }
+                    $firstChildDetail = !empty($data['target_location_type_id'])
+                        ? $childLevels->firstWhere('location_type_id', (int) $data['target_location_type_id'])
+                        : $childLevels->first();
 
-                if (!$firstChildDetail) {
-                    throw ValidationException::withMessages([
-                        'target_location_type_id' => ['Invalid child location type for the selected parent.'],
-                    ]);
+                    if (!$firstChildDetail) {
+                        throw ValidationException::withMessages([
+                            'target_location_type_id' => ['Invalid child location type for the selected parent.'],
+                        ]);
+                    }
+                    $targetChildTypeId = $firstChildDetail->location_type_id;
+                    $targetLocType = $firstChildDetail->locationType;
+                } else {
+                    if ($childLevels->isNotEmpty()) {
+                        $firstChildDetail = !empty($data['target_location_type_id'])
+                            ? $childLevels->firstWhere('location_type_id', (int) $data['target_location_type_id'])
+                            : $childLevels->first();
+                    }
+
+                    if ($firstChildDetail) {
+                        $targetChildTypeId = $firstChildDetail->location_type_id;
+                        $targetLocType = $firstChildDetail->locationType;
+                    } else {
+                        if (empty($data['target_location_type_id'])) {
+                            throw ValidationException::withMessages([
+                                'target_location_type_id' => ['Location Type is required for Incremental addition.'],
+                            ]);
+                        }
+                        $targetLocType = LocationType::where('status', 'Active')->findOrFail($data['target_location_type_id']);
+                        if ((int) ($targetLocType->parent_location_type_id ?? 0) !== (int) ($targetParent->location_type_id ?? 0)) {
+                            throw ValidationException::withMessages([
+                                'target_location_type_id' => ["Location Type '{$targetLocType->name}' is not a valid child type for '{$targetParent->location_code}'."],
+                            ]);
+                        }
+                        $targetChildTypeId = $targetLocType->id;
+                    }
                 }
-                $targetChildTypeId = $firstChildDetail->location_type_id;
             } else {
-                // Adding additional root-level children directly under Warehouse
-                $firstChildDetail = $details->whereNull('parent_location_type_id')->first();
-                if (!$firstChildDetail) {
-                    throw ValidationException::withMessages([
-                        'target_parent_location_id' => ['Please select an existing parent location or configure a root level.'],
-                    ]);
+                $rootLevels = $details->whereNull('parent_location_type_id')->values();
+                $firstChildDetail = null;
+
+                if ($generateDescendants) {
+                    $firstChildDetail = !empty($data['target_location_type_id'])
+                        ? $rootLevels->firstWhere('location_type_id', (int) $data['target_location_type_id'])
+                        : $rootLevels->first();
+
+                    if (!$firstChildDetail) {
+                        throw ValidationException::withMessages([
+                            'target_location_type_id' => ['Please select a valid root-level location type or choose a parent location.'],
+                        ]);
+                    }
+                    $targetChildTypeId = $firstChildDetail->location_type_id;
+                    $targetLocType = $firstChildDetail->locationType;
+                } else {
+                    if ($rootLevels->isNotEmpty()) {
+                        $firstChildDetail = !empty($data['target_location_type_id'])
+                            ? $rootLevels->firstWhere('location_type_id', (int) $data['target_location_type_id'])
+                            : $rootLevels->first();
+                    }
+                    if ($firstChildDetail) {
+                        $targetChildTypeId = $firstChildDetail->location_type_id;
+                        $targetLocType = $firstChildDetail->locationType;
+                    } else {
+                        if (empty($data['target_location_type_id'])) {
+                            throw ValidationException::withMessages([
+                                'target_location_type_id' => ['Location Type is required for Incremental addition.'],
+                            ]);
+                        }
+                        $targetLocType = LocationType::where('status', 'Active')->findOrFail($data['target_location_type_id']);
+                        if ($targetLocType->parent_location_type_id !== null) {
+                            throw ValidationException::withMessages([
+                                'target_location_type_id' => ["Location Type '{$targetLocType->name}' requires a parent location."],
+                            ]);
+                        }
+                        $targetChildTypeId = $targetLocType->id;
+                    }
                 }
-                $targetChildTypeId = $firstChildDetail->location_type_id;
             }
 
-            // Compute incremental counts recursively from targetChildTypeId downwards
-            $countsByType = [$targetChildTypeId => $additionalCount];
-            foreach ($details as $d) {
-                if ((int) $d->location_type_id === (int) $targetChildTypeId) {
-                    $cnt = $additionalCount;
-                } elseif ($d->parent_location_type_id && isset($countsByType[$d->parent_location_type_id])) {
-                    $cnt = $countsByType[$d->parent_location_type_id] * (int) $d->number_of_children;
-                    $countsByType[$d->location_type_id] = $cnt;
-                } else {
-                    continue;
-                }
+            if ($targetLocType && !$targetLocType->allow_multiple_children && $additionalCount > 1) {
+                throw ValidationException::withMessages([
+                    'additional_count' => ["Location Type '{$targetLocType->name}' allows only 1 child under this parent."],
+                ]);
+            }
 
-                $existingQuery = StorageLocation::where('warehouse_id', $warehouse->id)
-                    ->where('location_type_id', $d->location_type_id);
-                if ($targetParent && (int) $d->location_type_id === (int) $targetChildTypeId) {
-                    $existingQuery->where('parent_location_id', $targetParent->id);
-                }
-                $existingCnt = $existingQuery->count();
+            $baseStart = $firstChildDetail ? max(1, (int) $firstChildDetail->starting_number) : 1;
+            $existingUnderParent = StorageLocation::where('warehouse_id', $warehouse->id)
+                ->where('location_type_id', $targetChildTypeId)
+                ->when($targetParent, fn ($q) => $q->where('parent_location_id', $targetParent->id), fn ($q) => $q->whereNull('parent_location_id'))
+                ->count();
+            $startingNumber = $baseStart + $existingUnderParent;
+
+            if (!$generateDescendants) {
+                $existingCnt = StorageLocation::where('warehouse_id', $warehouse->id)
+                    ->where('location_type_id', $targetChildTypeId)
+                    ->when($structure, fn ($q) => $q->where('structure_id', $structure->id))
+                    ->count();
 
                 $levelPreview[] = [
-                    'location_type_id'        => $d->location_type_id,
-                    'location_type_name'      => $d->locationType?->name ?? 'Level ' . $d->hierarchy_sequence,
-                    'parent_location_type_id' => $d->parent_location_type_id,
-                    'parent_name'             => $d->parentLocationType?->name ?? 'Warehouse (Root)',
-                    'children_per_parent'     => ((int) $d->location_type_id === (int) $targetChildTypeId) ? $additionalCount : $d->number_of_children,
-                    'expected'                => $cnt,
+                    'hierarchy_sequence'      => (int) ($firstChildDetail?->hierarchy_sequence ?? $targetLocType->hierarchy_sequence ?? 1),
+                    'location_type_id'        => $targetChildTypeId,
+                    'location_type_name'      => $targetLocType->name ?? 'Location',
+                    'parent_location_type_id' => $targetParent?->location_type_id,
+                    'parent_name'             => $targetParent?->locationType?->name ?? 'Warehouse (Root)',
+                    'children_per_parent'     => $additionalCount,
+                    'starting_number'         => $startingNumber,
+                    'expected'                => $additionalCount,
                     'existing'                => $existingCnt,
+                    'new'                     => $additionalCount,
                     'generated'               => 0,
                     'failed'                  => 0,
                 ];
-                $expectedTotal += $cnt;
+                $expectedTotal = $additionalCount;
+                $existingTotal = $existingCnt;
+                $newTotal = $additionalCount;
+            } else {
+                // Compute incremental counts recursively from targetChildTypeId downwards
+                $countsByType = [$targetChildTypeId => $additionalCount];
+                foreach ($details as $d) {
+                    if ((int) $d->location_type_id === (int) $targetChildTypeId) {
+                        $cnt = $additionalCount;
+                    } elseif ($d->parent_location_type_id && isset($countsByType[$d->parent_location_type_id])) {
+                        $cnt = $countsByType[$d->parent_location_type_id] * (int) $d->number_of_children;
+                        $countsByType[$d->location_type_id] = $cnt;
+                    } else {
+                        continue;
+                    }
+
+                    $existingCnt = StorageLocation::where('warehouse_id', $warehouse->id)
+                        ->where('structure_id', $structure->id)
+                        ->where('location_type_id', $d->location_type_id)
+                        ->count();
+                    $newCnt = $cnt;
+
+                    $levelPreview[] = [
+                        'hierarchy_sequence'      => (int) $d->hierarchy_sequence,
+                        'location_type_id'        => $d->location_type_id,
+                        'location_type_name'      => $d->locationType?->name ?? 'Level ' . $d->hierarchy_sequence,
+                        'parent_location_type_id' => $d->parent_location_type_id,
+                        'parent_name'             => $d->parentLocationType?->name ?? 'Warehouse (Root)',
+                        'children_per_parent'     => ((int) $d->location_type_id === (int) $targetChildTypeId) ? $additionalCount : (int) $d->number_of_children,
+                        'starting_number'         => ((int) $d->location_type_id === (int) $targetChildTypeId) ? $startingNumber : (int) $d->starting_number,
+                        'expected'                => $cnt,
+                        'existing'                => $existingCnt,
+                        'new'                     => $newCnt,
+                        'generated'               => 0,
+                        'failed'                  => 0,
+                    ];
+                    $expectedTotal += $cnt;
+                    $existingTotal += $existingCnt;
+                    $newTotal += $newCnt;
+                }
             }
         }
 
         return [
             'warehouse_id'              => $warehouse->id,
-            'structure_id'              => $structure->id,
-            'configuration_version'     => $structure->version_number,
+            'structure_id'              => $structure?->id,
+            'configuration_version'     => $structure?->version_number ?? 1,
             'generation_type'           => $genType,
             'generation_scope'          => $scope,
             'target_parent_location_id' => $targetParent?->id,
             'target_location_type_id'   => $targetChildTypeId,
             'additional_count'          => $additionalCount,
+            'generate_descendants'      => $generateDescendants,
+            'starting_number'           => $startingNumber,
             'expected_count'            => $expectedTotal,
+            'existing_count'            => $existingTotal,
+            'new_count'                 => $newTotal,
             'level_progress_json'       => $levelPreview,
         ];
     }
@@ -202,7 +361,7 @@ class BulkLocationGenerationService
             'generated_by'    => $user?->id,
         ]));
 
-        AuditService::log('masters', $log->generation_code, 'preview', null, $log->toArray(), 'Created bulk location generation preview');
+        AuditService::log('masters', 'preview', $log->generation_code, null, $log->toArray(), 'Created bulk location generation preview');
 
         return $log;
     }
@@ -226,7 +385,7 @@ class BulkLocationGenerationService
         }
 
         $fresh = $log->fresh();
-        AuditService::log('masters', $fresh->generation_code, 'update', $oldValues, $fresh->toArray(), 'Updated bulk location generation');
+        AuditService::log('masters', 'update', $fresh->generation_code, $oldValues, $fresh->toArray(), 'Updated bulk location generation');
 
         return $fresh;
     }
@@ -276,20 +435,36 @@ class BulkLocationGenerationService
 
         $warehouse = $log->warehouse;
         $structure = $log->structure;
-        $details = $structure->activeDetails->sortBy('hierarchy_sequence')->keyBy('location_type_id');
+        $details = $structure
+            ? $structure->activeDetails->sortBy('hierarchy_sequence')->keyBy('location_type_id')
+            : collect();
         $levelProgress = $log->level_progress_json ?: [];
         $totalGenerated = 0;
         $totalFailed = 0;
+        $generateDescendants = $log->generation_type === 'Initial' ? true : (bool) ($log->generate_descendants ?? true);
 
         try {
             $newParentIdsByLevel = [];
 
             foreach ($levelProgress as $lvlIdx => &$lvlMeta) {
+                if (!$generateDescendants && $lvlIdx > 0) {
+                    continue;
+                }
+
                 $typeId = (int) $lvlMeta['location_type_id'];
                 /** @var WarehouseLocationStructureDetail|null $detail */
                 $detail = $details->get($typeId);
+
                 if (!$detail) {
-                    continue;
+                    if ($log->generation_type === 'Incremental' && $lvlIdx === 0) {
+                        $locType = LocationType::find($typeId);
+                        if (!$locType) {
+                            continue;
+                        }
+                        $detail = $this->buildFallbackDetailFromType($locType);
+                    } else {
+                        continue;
+                    }
                 }
 
                 $log->update(['current_location_type' => $lvlMeta['location_type_name'] ?? '']);
@@ -415,7 +590,7 @@ class BulkLocationGenerationService
                 'completed_at'          => now(),
             ]);
 
-            if ($structure->status === WarehouseLocationStructure::STATUS_CONFIRMED) {
+            if ($structure && $structure->status === WarehouseLocationStructure::STATUS_CONFIRMED) {
                 $structure->update([
                     'status'       => WarehouseLocationStructure::STATUS_ACTIVE,
                     'activated_by' => $log->generated_by,
@@ -424,7 +599,7 @@ class BulkLocationGenerationService
             }
             app(LocationStructureService::class)->syncWarehouseConfigStatus($warehouse);
 
-            AuditService::log('masters', $log->generation_code, 'generate', null, [
+            AuditService::log('masters', 'generate', $log->generation_code, null, [
                 'status'    => $finalStatus,
                 'generated' => $totalGenerated,
                 'failed'    => $totalFailed,
@@ -439,6 +614,25 @@ class BulkLocationGenerationService
             ]);
             throw $e;
         }
+    }
+
+    private function buildFallbackDetailFromType(LocationType $locType): WarehouseLocationStructureDetail
+    {
+        $detail = new WarehouseLocationStructureDetail([
+            'location_type_id'        => $locType->id,
+            'parent_location_type_id' => $locType->parent_location_type_id,
+            'hierarchy_sequence'      => (int) ($locType->hierarchy_sequence ?? 1),
+            'number_of_children'      => 1,
+            'location_code_prefix'    => $locType->default_numbering_prefix ?: strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $locType->code), 0, 3)),
+            'numbering_format'        => $locType->default_numbering_format ?? 'NUMERIC_PADDED',
+            'starting_number'         => 1,
+            'number_of_digits'        => (int) ($locType->default_digits ?? 2),
+            'separator'               => $locType->default_separator ?? '-',
+            'allow_inventory_storage' => (bool) $locType->allow_inventory_storage,
+        ]);
+        $detail->setRelation('locationType', $locType);
+
+        return $detail;
     }
 
     /**
@@ -477,7 +671,7 @@ class BulkLocationGenerationService
             }
 
             try {
-                DB::table('storage_locations')->insert([
+                $locId = DB::table('storage_locations')->insertGetId([
                     'location_code'         => $err->expected_location_code,
                     'name'                  => $err->location_name ?: $err->expected_location_code,
                     'warehouse_id'          => $log->warehouse_id,
@@ -494,6 +688,16 @@ class BulkLocationGenerationService
                     'updated_by'            => $user?->id,
                     'created_at'            => $now,
                     'updated_at'            => $now,
+                ]);
+                StorageLocationAudit::create([
+                    'storage_location_id' => $locId,
+                    'action_type'         => 'Retry Generate',
+                    'field_name'          => 'location_code',
+                    'updated_value'       => $err->expected_location_code,
+                    'reason'              => $log->remarks ?: 'Retry failed location generation',
+                    'reference_id'        => $log->generation_code,
+                    'modified_by'         => $user?->id,
+                    'modified_at'         => $now,
                 ]);
                 $err->update(['resolved' => true]);
                 $resolvedCnt++;
@@ -654,15 +858,41 @@ class BulkLocationGenerationService
         }
 
         DB::table('storage_locations')->insert($toInsert);
-        $ids = [];
-        if ($collectIds) {
-            $insertedCodes = array_column($toInsert, 'location_code');
-            $ids = DB::table('storage_locations')
-                ->where('warehouse_id', $warehouseId)
-                ->whereIn('location_code', $insertedCodes)
-                ->pluck('id')
-                ->all();
+
+        $insertedCodes = array_column($toInsert, 'location_code');
+        $insertedByCode = DB::table('storage_locations')
+            ->where('warehouse_id', $warehouseId)
+            ->whereIn('location_code', $insertedCodes)
+            ->pluck('id', 'location_code');
+
+        $now = now();
+        $actionLabel = $log->generation_type === 'Incremental' ? 'Incremental Generate' : 'Bulk Generate';
+        $reason = $log->remarks ?: ($log->generation_type . ' generation');
+        $auditRows = [];
+        foreach ($toInsert as $insRow) {
+            $locId = $insertedByCode[$insRow['location_code']] ?? null;
+            if (!$locId) {
+                continue;
+            }
+            $auditRows[] = [
+                'storage_location_id' => $locId,
+                'action_type'         => $actionLabel,
+                'field_name'          => 'location_code',
+                'previous_value'      => null,
+                'updated_value'       => $insRow['location_code'],
+                'reason'              => $reason,
+                'reference_id'        => $log->generation_code,
+                'modified_by'         => $log->generated_by,
+                'modified_at'         => $now,
+            ];
         }
+        if (!empty($auditRows)) {
+            foreach (array_chunk($auditRows, 500) as $auditChunk) {
+                DB::table('storage_location_audits')->insert($auditChunk);
+            }
+        }
+
+        $ids = $collectIds ? $insertedByCode->values()->all() : [];
 
         return [count($toInsert), $failed, $ids];
     }

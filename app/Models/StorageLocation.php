@@ -112,14 +112,32 @@ class StorageLocation extends Model
                 $q->whereNull('stock_lots.material_id')
                   ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
             })
-            ->selectRaw('COALESCE(SUM(stock_lots.available_qty + stock_lots.reserved_qty), 0) as total_qty')
+            ->selectRaw('COALESCE(SUM(CASE WHEN stock_lots.available_qty > 0 OR stock_lots.reserved_qty > 0 THEN stock_lots.available_qty + stock_lots.reserved_qty WHEN stock_lots.status = \'Active\' AND stock_lots.qc_status IN (\'QC Hold\', \'QC Pending\', \'Pending\') AND stock_lots.received_qty > stock_lots.consumed_qty THEN stock_lots.received_qty - stock_lots.consumed_qty ELSE 0 END), 0) as total_qty')
             ->value('total_qty');
+    }
+
+    public function inventoryStatusLabel(?float $stockQty = null): string
+    {
+        if (!$this->is_inventory_storage) {
+            return 'Not Applicable';
+        }
+
+        $qty = $stockQty !== null ? $stockQty : $this->activeStockBalance();
+        if ($qty <= 0) {
+            return 'Empty';
+        }
+
+        if ($this->capacity !== null && (float) $this->capacity > 0) {
+            return $qty >= (float) $this->capacity ? 'Full' : 'Partially Occupied';
+        }
+
+        return 'Occupied';
     }
 
     public function occupancySummary(): array
     {
         if (!$this->is_inventory_storage) {
-            return ['status' => 'Not Applicable', 'qty' => 0.0, 'lot_count' => 0];
+            return ['status' => 'Not Applicable', 'qty' => 0.0, 'lot_count' => 0, 'percentage' => null];
         }
 
         $lots = $this->stockLots()
@@ -130,23 +148,30 @@ class StorageLocation extends Model
             })
             ->where(function ($q) {
                 $q->where('stock_lots.available_qty', '>', 0)
-                  ->orWhere('stock_lots.reserved_qty', '>', 0);
+                  ->orWhere('stock_lots.reserved_qty', '>', 0)
+                  ->orWhere(function ($qc) {
+                      $qc->where('stock_lots.status', 'Active')
+                          ->whereIn('stock_lots.qc_status', ['QC Hold', 'QC Pending', 'Pending'])
+                          ->whereRaw('stock_lots.received_qty > stock_lots.consumed_qty');
+                  });
             })
-            ->select(['stock_lots.available_qty', 'stock_lots.reserved_qty'])
+            ->select(['stock_lots.available_qty', 'stock_lots.reserved_qty', 'stock_lots.received_qty', 'stock_lots.consumed_qty', 'stock_lots.qc_status', 'stock_lots.status'])
             ->get();
 
-        $qty = (float) $lots->sum(fn ($l) => (float) $l->available_qty + (float) $l->reserved_qty);
+        $qty = (float) $lots->sum(function ($l) {
+            $availRes = (float) $l->available_qty + (float) $l->reserved_qty;
+            if ($availRes > 0) {
+                return $availRes;
+            }
+            return max(0.0, (float) $l->received_qty - (float) $l->consumed_qty);
+        });
         $cnt = $lots->count();
+        $status = $this->inventoryStatusLabel($qty);
+        $percentage = ($this->capacity !== null && (float) $this->capacity > 0)
+            ? round(($qty / (float) $this->capacity) * 100, 1)
+            : null;
 
-        if ($qty <= 0) {
-            $status = 'Empty';
-        } elseif ($this->capacity && (float) $this->capacity > 0) {
-            $status = $qty >= (float) $this->capacity ? 'Full' : 'Partially Occupied';
-        } else {
-            $status = 'Occupied';
-        }
-
-        return ['status' => $status, 'qty' => round($qty, 4), 'lot_count' => $cnt];
+        return ['status' => $status, 'qty' => round($qty, 4), 'lot_count' => $cnt, 'percentage' => $percentage];
     }
 
     public function deactivationBlockers(bool $ignoreChildren = false): array
@@ -157,6 +182,24 @@ class StorageLocation extends Model
             $blockers[] = "Location '{$this->location_code}' currently holds inventory stock.";
         }
 
+        $activeReservations = InventoryReservation::where('storage_location_id', $this->id)
+            ->whereIn('status', ['Active', 'Partially Consumed'])
+            ->whereRaw('(reserved_quantity - consumed_quantity - released_quantity) > 0')
+            ->count();
+        if ($activeReservations > 0) {
+            $blockers[] = "{$activeReservations} active inventory reservation(s) reference '{$this->location_code}'.";
+        }
+
+        $openTransfers = StockTransfer::where(function ($q) {
+            $q->where('from_storage_location_id', $this->id)
+              ->orWhere('to_storage_location_id', $this->id);
+        })
+            ->whereNotIn('status', ['Posted', 'Completed', 'Cancelled'])
+            ->count();
+        if ($openTransfers > 0) {
+            $blockers[] = "{$openTransfers} open stock transfer(s) reference '{$this->location_code}'.";
+        }
+
         if (!$ignoreChildren) {
             $activeChildren = $this->children()->where('status', 'Active')->count();
             if ($activeChildren > 0) {
@@ -165,6 +208,11 @@ class StorageLocation extends Model
         }
 
         return $blockers;
+    }
+
+    public function hasPendingDependencies(): bool
+    {
+        return !empty($this->deactivationBlockers(false));
     }
 
     public function activationBlockers(): array
@@ -179,6 +227,9 @@ class StorageLocation extends Model
         }
         if ($this->locationType && $this->locationType->status !== 'Active') {
             $blockers[] = "Location Type '{$this->locationType->name}' is Inactive.";
+        }
+        if ($this->is_inventory_storage && $this->locationType && !$this->locationType->allow_inventory_storage) {
+            $blockers[] = "Inventory storage is not permitted by Location Type '{$this->locationType->name}'.";
         }
 
         return $blockers;

@@ -159,9 +159,6 @@
                                     @if($authUser->hasPermission('masters.departments.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.departments.index') }}"><i class="bi bi-diagram-3 me-2"></i>Department Master</a></li>
                                     @endif
-                                    @if($authUser->hasPermission('masters.employees.view'))
-                                        <li><a class="dropdown-item" href="{{ route('masters.employees.index') }}"><i class="bi bi-person-vcard me-2"></i>Employee Master</a></li>
-                                    @endif
                                     @if($authUser->hasPermission('masters.warehouses.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.warehouses.index') }}"><i class="bi bi-house-door me-2"></i>Warehouse Master</a></li>
                                     @endif
@@ -176,6 +173,9 @@
                                     @endif
                                     @if($authUser->hasPermission('masters.locations.view'))
                                         <li><a class="dropdown-item" href="{{ route('masters.locations.index') }}"><i class="bi bi-geo-alt me-2"></i>Storage Locations & Bins</a></li>
+                                    @endif
+                                    @if($authUser->hasPermission('masters.employees.view'))
+                                        <li><a class="dropdown-item" href="{{ route('masters.employees.index') }}"><i class="bi bi-person-vcard me-2"></i>Employee Master</a></li>
                                     @endif
                                 @endif
 
@@ -648,9 +648,6 @@
                                 @if($authUser->hasPermission('masters.departments.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.departments.index') }}">Department Master</a>
                                 @endif
-                                @if($authUser->hasPermission('masters.employees.view'))
-                                    <a class="sidebar-sublink" href="{{ route('masters.employees.index') }}">Employee Master</a>
-                                @endif
                                 @if($authUser->hasPermission('masters.warehouses.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.warehouses.index') }}">Warehouse Master</a>
                                 @endif
@@ -665,6 +662,9 @@
                                 @endif
                                 @if($authUser->hasPermission('masters.locations.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.locations.index') }}">Storage Locations</a>
+                                @endif
+                                @if($authUser->hasPermission('masters.employees.view'))
+                                    <a class="sidebar-sublink" href="{{ route('masters.employees.index') }}">Employee Master</a>
                                 @endif
                                 @if($authUser->hasPermission('masters.uoms.view'))
                                     <a class="sidebar-sublink" href="{{ route('masters.uoms.index') }}">UOM Master</a>

@@ -76,10 +76,11 @@
                                     <span class="badge {{ $badgeCls }}">{{ $s->status }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('masters.location-structures.show', $s) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="Preview & Details"><i class="bi bi-eye"></i></a>
-                                    @if($s->isDraft())
-                                        <a href="{{ route('masters.location-structures.edit', $s) }}" class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit Draft"><i class="bi bi-pencil"></i></a>
-                                    @endif
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.location-structures.show', $s) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.location-structures.edit', $s) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('masters.location-structures.destroy', $s) }}" data-name="{{ $s->configuration_name }} ({{ $s->configuration_code }})" title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

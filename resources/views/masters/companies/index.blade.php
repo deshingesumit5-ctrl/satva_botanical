@@ -59,16 +59,16 @@
                                 <td class="text-center">{{ $c->warehouses_count }}</td>
                                 <td><x-status-badge :status="$c->status" /></td>
                                 <td class="text-end text-nowrap">
-                                    <a href="{{ route('masters.companies.show', $c) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('masters.companies.edit', $c) }}" class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit"><i class="bi bi-pencil"></i></a>
-                                    @if($c->id !== 1)
-                                        <form action="{{ route('masters.companies.toggle-status', $c) }}" method="POST" class="d-inline">
-                                            @csrf
-                                            <button type="submit" class="btn btn-sm btn-icon {{ $c->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }}" title="Toggle Status">
-                                                <i class="bi {{ $c->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
-                                            </button>
-                                        </form>
-                                    @endif
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.companies.show', $c) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.companies.edit', $c) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        @if($c->id !== 1)
+                                            <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                                data-url="{{ route('masters.companies.destroy', $c) }}"
+                                                data-name="{{ $c->company_name }}"
+                                                title="Delete"><i class="bi bi-trash"></i></button>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

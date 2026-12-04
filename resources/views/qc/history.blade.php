@@ -148,10 +148,12 @@
                             @endif
                         </td>
                         <td><x-status-badge :status="$req->status" /></td>
-                        <td class="text-end">
-                            <a href="{{ route('qc.show', $req) }}" class="btn btn-sm btn-outline-secondary" title="View QC Request">
-                                <i class="bi bi-eye me-1"></i> View
-                            </a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('qc.show', $req) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                            </div>
                         </td>
                     </tr>
                     @empty

@@ -79,19 +79,19 @@
             <table class="table table-sm table-bordered align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th style="min-width: 170px;">GSTIN <span class="text-danger">*</span></th>
-                        @if($extended)<th style="min-width: 120px;">Reg. Type</th>@endif
-                        <th style="min-width: 200px;">GST Registration State <span class="text-danger">*</span></th>
-                        <th style="width: 80px;">Code</th>
-                        <th style="min-width: 170px;">Registration Address</th>
-                        @if($extended)<th style="width: 100px;">Pincode</th>@endif
-                        <th style="width: 130px;">{{ $extended ? 'Effective From' : 'Effective Date' }}</th>
-                        @if($extended)<th style="width: 130px;">Effective To</th>@endif
-                        <th style="width: 115px;">Status</th>
-                        @if($extended)<th style="width: 125px;">Verification</th>@endif
-                        @if($extended)<th style="min-width: 150px;">GST Certificate</th>@endif
-                        <th style="width: 70px;" class="text-center">Default</th>
-                        <th style="width: 55px;" class="text-end">Action</th>
+                        <th style="min-width: 200px;">GSTIN <span class="text-danger">*</span></th>
+                        @if($extended)<th style="min-width: 130px;">Reg. Type</th>@endif
+                        <th style="min-width: 230px;">GST Registration State <span class="text-danger">*</span></th>
+                        <th style="min-width: 82px; width: 82px;">Code</th>
+                        <th style="min-width: 215px;">Registration Address</th>
+                        @if($extended)<th style="min-width: 105px;">Pincode</th>@endif
+                        <th style="min-width: 145px;">{{ $extended ? 'Effective From' : 'Effective Date' }}</th>
+                        @if($extended)<th style="min-width: 145px;">Effective To</th>@endif
+                        <th style="min-width: 120px;">Status</th>
+                        @if($extended)<th style="min-width: 130px;">Verification</th>@endif
+                        @if($extended)<th style="min-width: 170px;">GST Certificate</th>@endif
+                        <th style="min-width: 72px;" class="text-center">Default</th>
+                        <th style="min-width: 60px;" class="text-end">Action</th>
                     </tr>
                 </thead>
                 <tbody class="gst-reg-tbody">
@@ -300,6 +300,12 @@
         const template = card.querySelector('.gst-row-template');
         const addBtn = card.querySelector('.gst-add-row-btn');
         const specialToggle = card.querySelector('.gst-special-toggle');
+        let stateCodeMap = {};
+        try {
+            stateCodeMap = JSON.parse(card.getAttribute('data-state-codes') || '{}') || {};
+        } catch (e) {
+            stateCodeMap = {};
+        }
         let nextIdx = tbody.querySelectorAll('.gst-reg-row').length;
 
         function syncDefaultRadios() {
@@ -331,23 +337,29 @@
             });
         }
 
-        function bindRow(row) {
+        function updateRowCode(row) {
+            if (!row) return;
             const stateSelect = row.querySelector('.gst-row-state');
             const codeInput = row.querySelector('.gst-row-code');
+            if (!stateSelect || !codeInput) return;
+            const opt = stateSelect.options[stateSelect.selectedIndex];
+            const val = stateSelect.value;
+            let code = opt ? (opt.getAttribute('data-gst-code') || '') : '';
+            if (!code && val && stateCodeMap[val]) {
+                code = String(stateCodeMap[val]);
+            }
+            codeInput.value = code;
+        }
+
+        function bindRow(row) {
+            const stateSelect = row.querySelector('.gst-row-state');
             const gstinInput = row.querySelector('.gst-row-gstin');
             const radio = row.querySelector('.gst-default-radio');
             const removeBtn = row.querySelector('.gst-remove-row-btn');
 
-            function updateCode() {
-                const opt = stateSelect ? stateSelect.options[stateSelect.selectedIndex] : null;
-                if (codeInput) {
-                    codeInput.value = opt ? (opt.getAttribute('data-gst-code') || '') : '';
-                }
-            }
-
             if (stateSelect) {
-                stateSelect.addEventListener('change', updateCode);
-                updateCode();
+                stateSelect.addEventListener('change', function () { updateRowCode(row); });
+                updateRowCode(row);
             }
 
             if (gstinInput) {
@@ -358,7 +370,7 @@
                         const match = Array.from(stateSelect.options).find(o => o.getAttribute('data-gst-code') === prefix && !o.hidden);
                         if (match) {
                             stateSelect.value = match.value;
-                            updateCode();
+                            updateRowCode(row);
                         }
                     }
                 });
@@ -375,6 +387,12 @@
                 });
             }
         }
+
+        tbody.addEventListener('change', function (e) {
+            if (e.target && e.target.classList.contains('gst-row-state')) {
+                updateRowCode(e.target.closest('.gst-reg-row'));
+            }
+        });
 
         function addRow() {
             const html = template.innerHTML.replace(/__IDX__/g, String(nextIdx++));

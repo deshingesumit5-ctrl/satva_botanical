@@ -90,26 +90,19 @@
                                 <td><span class="small">{{ ($stage->allow_multiple_entry ?? true) ? 'Yes' : 'No' }}</span></td>
                                 <td><span class="small">{{ ($stage->equipment_mandatory ?? true) ? 'Yes' : 'No' }}</span></td>
                                 <td>
-                                    <form action="{{ route('masters.stages.toggle-status', $stage) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            data-confirm-name="{{ $stage->stage_name }}"
-                                            onclick="confirmAction('Do you want to toggle status for ' + this.dataset.confirmName + '?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($stage->status) }}">{{ $stage->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($stage->status) }}">{{ $stage->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.stages.show', $stage) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('masters.stages.edit', $stage) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.stages.destroy', $stage) }}"
-                                        data-name="{{ $stage->stage_name }}" title="Delete"><i
-                                            class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.stages.show', $stage) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.stages.edit', $stage) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.stages.destroy', $stage) }}"
+                                            data-name="{{ $stage->stage_name }}" title="Delete"><i
+                                                class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

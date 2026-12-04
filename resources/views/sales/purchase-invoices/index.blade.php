@@ -43,9 +43,11 @@
                                 <td><span
                                         class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $pi->payment_status)) }}">{{ $pi->payment_status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('sales.purchase-invoices.show', $pi) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary"><i class="bi bi-eye"></i></a>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('sales.purchase-invoices.show', $pi) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

@@ -26,7 +26,11 @@
             <div class="card-sattva-body p-4">
                 <form action="{{ route('masters.bulk-locations.store') }}" method="POST" id="bulkGenForm">
                     @csrf
-                    @include('masters.bulk-locations._form', ['isEdit' => false, 'isPreviewEditable' => true])
+                    @include('masters.bulk-locations._form', [
+                        'isEdit'             => false,
+                        'isPreviewEditable'  => true,
+                        'nextGenerationCode' => $nextGenerationCode ?? \App\Models\LocationGenerationLog::generateNextCode(),
+                    ])
                 </form>
             </div>
         </div>

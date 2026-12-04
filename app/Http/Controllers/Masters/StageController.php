@@ -18,7 +18,7 @@ class StageController extends Controller
     {
         $query = Stage::with(['defaultEquipment', 'parameters']);
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('stage_name', "%{$search}%")
                     ->orWhereLike('stage_code', "%{$search}%")

@@ -67,15 +67,18 @@
                         <td>{{ $po->expected_delivery_date ? \Carbon\Carbon::parse($po->expected_delivery_date)->format('d-m-Y') : '-' }}</td>
                         <td class="fw-bold">₹{{ number_format($po->total_amount, 2) }}</td>
                         <td><span class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $po->status)) }}">{{ $po->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('purchase.orders.show', $po) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1" title="View"><i class="bi bi-eye"></i></a>
-                            <a href="{{ route('purchase.orders.print', $po) }}" class="btn btn-sm btn-icon btn-outline-info me-1" title="PDF Print"><i class="bi bi-printer"></i></a>
-                            @if($po->status === 'Approved' || $po->status === 'Partially Received')
-                            <a href="{{ route('purchase.grn.from-po', $po) }}" class="btn btn-sm btn-outline-success me-1" title="Inward GRN"><i class="bi bi-box-arrow-in-down me-1"></i> GRN</a>
-                            @endif
-                            @if($po->status === 'Draft')
-                            <a href="{{ route('purchase.orders.edit', $po) }}" class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                            @endif
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('purchase.orders.show', $po) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                @if($po->status === 'Draft')
+                                    <a href="{{ route('purchase.orders.edit', $po) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('purchase.orders.destroy', $po) }}" data-name="{{ $po->po_number }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                @endif
+                                <a href="{{ route('purchase.orders.print', $po) }}" class="btn btn-sm btn-icon btn-outline-info" title="PDF Print"><i class="bi bi-printer"></i></a>
+                                @if($po->status === 'Approved' || $po->status === 'Partially Received')
+                                    <a href="{{ route('purchase.grn.from-po', $po) }}" class="btn btn-sm btn-outline-success" title="Inward GRN"><i class="bi bi-box-arrow-in-down me-1"></i> GRN</a>
+                                @endif
+                            </div>
                         </td>
                     </tr>
                     @empty

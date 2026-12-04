@@ -13,7 +13,7 @@ class AuditTrailController extends Controller
     {
         $query = AuditTrail::query();
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('record_reference', "%{$search}%")
                   ->orWhereLike('user_name', "%{$search}%")

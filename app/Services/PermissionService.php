@@ -274,7 +274,7 @@ class PermissionService
                 }
             }
             if ($resource === 'locations') {
-                if (in_array($routeAction, ['tree-nodes', 'parent-candidates'], true)) {
+                if (in_array($routeAction, ['tree-nodes', 'tree-search', 'parent-candidates', 'next-code'], true)) {
                     return 'masters.locations.view';
                 }
                 if ($routeAction === 'export-csv') {

@@ -13,7 +13,11 @@ class LocationGenerationLog extends Model
     protected $casts = [
         'configuration_version' => 'integer',
         'additional_count'      => 'integer',
+        'generate_descendants'  => 'boolean',
+        'starting_number'       => 'integer',
         'expected_count'        => 'integer',
+        'existing_count'        => 'integer',
+        'new_count'             => 'integer',
         'generated_count'       => 'integer',
         'failed_count'          => 'integer',
         'level_progress_json'   => 'array',

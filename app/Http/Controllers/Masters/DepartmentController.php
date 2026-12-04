@@ -14,11 +14,12 @@ class DepartmentController extends Controller
     {
         $query = Department::with('plant');
 
-        if ($search = $request->input('search')) {
+        if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search) {
                 $q->whereLike('name', "%{$search}%")
                   ->orWhereLike('code', "%{$search}%")
-                  ->orWhereLike('department_head', "%{$search}%");
+                  ->orWhereLike('department_head', "%{$search}%")
+                  ->orWhereHas('plant', fn ($pq) => $pq->whereLike('name', "%{$search}%"));
             });
         }
 
@@ -37,6 +38,9 @@ class DepartmentController extends Controller
     {
         if ($request->has('head_of_department') && !$request->has('department_head')) {
             $request->merge(['department_head' => $request->input('head_of_department')]);
+        }
+        if ($request->filled('code')) {
+            $request->merge(['code' => trim((string) $request->input('code'))]);
         }
 
         $validated = $request->validate([
@@ -64,7 +68,10 @@ class DepartmentController extends Controller
         if (request()->wantsJson()) {
             return response()->json($department);
         }
-        $plants = Plant::where('status', 'Active')->get();
+        $plants = Plant::where('status', 'Active')
+            ->when($department->plant_id, fn ($q) => $q->orWhere('id', $department->plant_id))
+            ->orderBy('name')
+            ->get();
         return view('masters.departments.edit', compact('department', 'plants'));
     }
 
@@ -73,8 +80,14 @@ class DepartmentController extends Controller
         if ($request->has('head_of_department') && !$request->has('department_head')) {
             $request->merge(['department_head' => $request->input('head_of_department')]);
         }
+        if (!$request->filled('code')) {
+            $request->merge(['code' => $department->code]);
+        } else {
+            $request->merge(['code' => trim((string) $request->input('code'))]);
+        }
 
         $validated = $request->validate([
+            'code' => ['required', 'string', 'max:30', \Illuminate\Validation\Rule::unique('departments', 'code')->ignore($department->id)],
             'name' => 'required|string|max:100',
             'plant_id' => 'nullable|exists:plants,id',
             'department_head' => 'nullable|string|max:100',
@@ -85,6 +98,9 @@ class DepartmentController extends Controller
         if (!empty($validated['plant_id'])) {
             $plant = Plant::find($validated['plant_id']);
             $validated['plant_code'] = $plant ? $plant->code : null;
+        } else {
+            $validated['plant_id'] = null;
+            $validated['plant_code'] = null;
         }
 
         $old = $department->toArray();
@@ -127,8 +143,9 @@ class DepartmentController extends Controller
         return redirect()->back();
     }
 
-    public function show($id = null)
+    public function show(Department $department)
     {
-        return redirect()->back();
+        $department->load(['plant', 'users']);
+        return view('masters.departments.show', compact('department'));
     }
 }

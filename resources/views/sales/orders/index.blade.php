@@ -58,12 +58,17 @@
                         <td>{{ $so->delivery_date ? \Carbon\Carbon::parse($so->delivery_date)->format('d-m-Y') : '-' }}</td>
                         <td class="fw-bold">₹{{ number_format($so->total_amount, 2) }}</td>
                         <td><span class="badge-status badge-status-{{ strtolower(str_replace(' ', '-', $so->status)) }}">{{ $so->status }}</span></td>
-                        <td class="text-end">
-                            <a href="{{ route('sales.orders.show', $so) }}" class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
-                            @if($so->status === 'Confirmed' || $so->status === 'In Progress')
-                                <a href="{{ route('sales.dispatch.create', ['order_id' => $so->id]) }}" class="btn btn-sm btn-outline-success me-1" title="Dispatch"><i class="bi bi-truck me-1"></i> Ship</a>
-                            @endif
-                            <a href="{{ route('sales.orders.edit', $so) }}" class="btn btn-sm btn-icon btn-outline-primary"><i class="bi bi-pencil"></i></a>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                <a href="{{ route('sales.orders.show', $so) }}" class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                @if($so->status === 'Draft')
+                                    <a href="{{ route('sales.orders.edit', $so) }}" class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete" data-url="{{ route('sales.orders.destroy', $so) }}" data-name="{{ $so->order_number }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                @endif
+                                @if($so->status === 'Confirmed' || $so->status === 'In Progress')
+                                    <a href="{{ route('sales.dispatch.create', ['order_id' => $so->id]) }}" class="btn btn-sm btn-outline-success" title="Dispatch"><i class="bi bi-truck me-1"></i> Ship</a>
+                                @endif
+                            </div>
                         </td>
                     </tr>
                     @empty

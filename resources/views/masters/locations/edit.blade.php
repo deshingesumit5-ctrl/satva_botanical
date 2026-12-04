@@ -20,8 +20,8 @@
                     @include('masters.locations._form')
                     <div class="d-flex justify-content-end gap-2 mt-4">
                         <a href="{{ route('masters.locations.index', ['warehouse_id' => $location->warehouse_id]) }}" class="btn btn-light">Cancel</a>
-                        <button type="button" class="btn btn-primary-sattva"
-                            onclick="confirmEdit('Update this Storage Location?', this.closest('form'))">Save Changes</button>
+                        <button type="button" data-primary-submit="1" class="btn btn-primary-sattva"
+                            onclick="const f = this.closest('form'); if (!f.reportValidity || f.reportValidity()) confirmEdit('Update this Storage Location?', f)">Save Changes</button>
                     </div>
                 </form>
             </div>

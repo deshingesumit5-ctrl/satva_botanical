@@ -167,10 +167,12 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::post('bulk-locations/{bulkLocation}/start', [BulkLocationController::class, 'start'])->name('bulk-locations.start');
         Route::post('bulk-locations/{bulkLocation}/retry', [BulkLocationController::class, 'retry'])->name('bulk-locations.retry');
         Route::get('bulk-locations/{bulkLocation}/progress', [BulkLocationController::class, 'progress'])->name('bulk-locations.progress');
-        Route::resource('bulk-locations', BulkLocationController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+        Route::resource('bulk-locations', BulkLocationController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
 
         Route::get('locations/tree-nodes', [StorageLocationController::class, 'treeNodes'])->name('locations.tree-nodes');
+        Route::get('locations/tree-search', [StorageLocationController::class, 'treeSearch'])->name('locations.tree-search');
         Route::get('locations/parent-candidates/{warehouse}', [StorageLocationController::class, 'parentCandidates'])->name('locations.parent-candidates');
+        Route::get('locations/next-code', [StorageLocationController::class, 'nextCode'])->name('locations.next-code');
         Route::post('locations/bulk-action', [StorageLocationController::class, 'bulkAction'])->name('locations.bulk-action');
         Route::get('locations/export-csv', [StorageLocationController::class, 'exportCsv'])->name('locations.export-csv');
         Route::resource('locations', StorageLocationController::class);

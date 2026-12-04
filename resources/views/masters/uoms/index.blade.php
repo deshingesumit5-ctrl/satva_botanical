@@ -80,31 +80,21 @@
                                     <span class="badge-status badge-status-{{ strtolower($uom->status) }}">{{ $uom->status }}</span>
                                 </td>
                                 <td data-label="Action" class="text-end text-nowrap">
-                                    <button type="button" class="btn btn-sm btn-icon btn-outline-secondary me-1"
-                                        title="View" onclick="openUomViewModal('{{ route('masters.uoms.show', $uom) }}')">
-                                        <i class="bi bi-eye"></i>
-                                    </button>
-                                    <a href="{{ route('masters.uoms.edit', $uom) }}"
-                                        class="btn btn-sm btn-icon btn-action-edit me-1" title="Edit">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <form action="{{ route('masters.uoms.toggle-status', $uom) }}" method="POST" class="d-inline">
-                                        @csrf
-                                        @php $nextAction = $uom->status === 'Active' ? 'deactivate' : 'activate'; @endphp
-                                        <button type="button"
-                                            class="btn btn-sm btn-icon {{ $uom->status === 'Active' ? 'btn-outline-warning' : 'btn-outline-success' }} me-1"
-                                            title="{{ ucfirst($nextAction) }}"
-                                            onclick="confirmAction('Do you want to {{ $nextAction }} UOM {{ addslashes($uom->uom_name) }}?', this.closest('form'))">
-                                            <i class="bi {{ $uom->status === 'Active' ? 'bi-pause-circle' : 'bi-check-circle' }}"></i>
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <button type="button" class="btn btn-sm btn-icon btn-outline-secondary"
+                                            title="View" onclick="openUomViewModal('{{ route('masters.uoms.show', $uom) }}')">
+                                            <i class="bi bi-eye"></i>
                                         </button>
-                                    </form>
-                                    @if(!$isUsed)
+                                        <a href="{{ route('masters.uoms.edit', $uom) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
                                         <button type="button" class="btn btn-sm btn-icon btn-action-delete"
                                             data-url="{{ route('masters.uoms.destroy', $uom) }}"
                                             data-name="{{ $uom->uom_name }}" title="Delete">
                                             <i class="bi bi-trash"></i>
                                         </button>
-                                    @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty

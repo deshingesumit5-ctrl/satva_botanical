@@ -77,24 +77,18 @@
                                 </td>
                                 <td>{{ (int) ($prod->gst_rate ?? 0) }}%</td>
                                 <td>
-                                    <form action="{{ route('masters.products.toggle-status', $prod) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $prod->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($prod->status) }}">{{ $prod->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($prod->status) }}">{{ $prod->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.products.show', $prod) }}"
-                                        class="btn btn-sm btn-icon btn-outline-secondary me-1"><i class="bi bi-eye"></i></a>
-                                    <a href="{{ route('masters.products.edit', $prod) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.products.destroy', $prod) }}" data-name="{{ $prod->name }}"
-                                        title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.products.show', $prod) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.products.edit', $prod) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.products.destroy', $prod) }}" data-name="{{ $prod->name }}"
+                                            title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty

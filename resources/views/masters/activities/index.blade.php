@@ -44,7 +44,7 @@
                             <th>Activity Name</th>
                             <th>Description</th>
                             <th>Status</th>
-                            <th width="120" class="text-end">Actions</th>
+                            <th width="140" class="text-end">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -55,22 +55,18 @@
                                 <td class="fw-semibold text-dark">{{ $activity->name }}</td>
                                 <td class="text-muted small">{{ Str::limit($activity->description, 50) ?? '-' }}</td>
                                 <td>
-                                    <form action="{{ route('masters.activities.toggle-status', $activity) }}" method="POST"
-                                        class="d-inline">
-                                        @csrf
-                                        <button type="button" class="border-0 bg-transparent p-0"
-                                            onclick="confirmAction('Toggle status for {{ $activity->name }}?', this.closest('form'))">
-                                            <span
-                                                class="badge-status badge-status-{{ strtolower($activity->status) }}">{{ $activity->status }}</span>
-                                        </button>
-                                    </form>
+                                    <span class="badge-status badge-status-{{ strtolower($activity->status) }}">{{ $activity->status }}</span>
                                 </td>
-                                <td class="text-end">
-                                    <a href="{{ route('masters.activities.edit', $activity) }}"
-                                        class="btn btn-sm btn-icon btn-outline-primary me-1"><i class="bi bi-pencil"></i></a>
-                                    <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                        data-url="{{ route('masters.activities.destroy', $activity) }}"
-                                        data-name="{{ $activity->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                <td class="text-end text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                                        <a href="{{ route('masters.activities.show', $activity) }}"
+                                            class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
+                                        <a href="{{ route('masters.activities.edit', $activity) }}"
+                                            class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
+                                        <button type="button" class="btn btn-sm btn-icon btn-action-delete"
+                                            data-url="{{ route('masters.activities.destroy', $activity) }}"
+                                            data-name="{{ $activity->name }}" title="Delete"><i class="bi bi-trash"></i></button>
+                                    </div>
                                 </td>
                             </tr>
                         @empty
