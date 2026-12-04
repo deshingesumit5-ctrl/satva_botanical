@@ -349,13 +349,22 @@
             }
         });
 
+        if (targetId && !foundTarget && selectedParentMeta && String(selectedParentMeta.id) === String(targetId)) {
+            const hiddenOpt = new Option(selectedParentMeta.label, selectedParentMeta.id);
+            hiddenOpt.hidden = true;
+            parentSel.add(hiddenOpt);
+            foundTarget = true;
+        }
+
         if (targetId && foundTarget) {
             parentSel.value = String(targetId);
             const selOpt = parentSel.options[parentSel.selectedIndex];
             selectedParentMeta = selOpt ? { id: selOpt.value, label: selOpt.text } : null;
         } else {
             parentSel.value = '';
-            selectedParentMeta = null;
+            if (!targetId) {
+                selectedParentMeta = null;
+            }
         }
 
         parentSel.required = requiresParent;

@@ -321,7 +321,7 @@ class BulkLocationController extends Controller
             ? $selectedStructure->activeDetails->pluck('parent_location_type_id')->filter()->unique()->values()->all()
             : [];
 
-        $includeAllParents = $request->boolean('include_all_parents');
+        $includeAllParents = $request->boolean('include_all_parents') || (!$selectedStructure && $request->filled('selected_parent_id'));
         $parents = collect();
         $parentsTotal = 0;
 
