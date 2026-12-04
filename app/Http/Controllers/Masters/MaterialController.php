@@ -15,6 +15,7 @@ use App\Services\ForeignKeyUsageService;
 use App\Services\MaterialFinalizationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class MaterialController extends Controller
@@ -158,18 +159,26 @@ class MaterialController extends Controller
             'initial_stock_date'                => 'nullable|date',
             'initial_stock_remarks'             => 'nullable|string|max:1000',
             'initial_stock_rows'                => 'nullable|array',
+            'warehouse_ids'                     => 'nullable|array',
+            'warehouse_ids.*'                   => 'exists:warehouses,id',
         ];
 
         $validated = $request->validate($rules);
+        $warehouseIds = array_values(array_unique(array_map('intval', (array) ($validated['warehouse_ids'] ?? []))));
 
         if ($saveAction === 'draft') {
-            $material = $this->finalizationService->saveDraft($validated, null, Auth::user());
+            $material = DB::transaction(function () use ($validated, $warehouseIds) {
+                $material = $this->finalizationService->saveDraft($validated, null, Auth::user());
+                $material->warehouses()->sync($warehouseIds);
+                return $material;
+            });
             return redirect()->route('masters.materials.index')
                 ->with('success', "Material '{$material->name}' ({$material->material_code}) saved as Draft.");
         }
 
-        $finalized = \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+        $finalized = DB::transaction(function () use ($validated, $warehouseIds) {
             $material = $this->finalizationService->saveDraft($validated, null, Auth::user());
+            $material->warehouses()->sync($warehouseIds);
             return $this->finalizationService->finalize($material, null, Auth::user());
         });
 
@@ -188,6 +197,7 @@ class MaterialController extends Controller
             'initialStock.details.warehouse',
             'initialStock.details.storageLocation',
             'initialStock.uom',
+            'warehouses',
             'finalizedByUser',
             'createdByUser',
             'auditLogs.performedByUser',
@@ -233,7 +243,7 @@ class MaterialController extends Controller
 
     public function edit(Material $material)
     {
-        $material->load(['initialStock.details.warehouse', 'initialStock.details.storageLocation']);
+        $material->load(['initialStock.details.warehouse', 'initialStock.details.storageLocation', 'warehouses']);
         $uoms = Uom::dropdownOptions(true, $material->base_uom_id);
         $categories = MaterialCategory::dropdownOptions($material->category_id);
         $categoryMeta = $this->buildCategoryMetaMap($categories);
@@ -297,26 +307,48 @@ class MaterialController extends Controller
             'initial_stock_date'                => 'nullable|date',
             'initial_stock_remarks'             => 'nullable|string|max:1000',
             'initial_stock_rows'                => 'nullable|array',
+            'warehouse_ids'                     => 'nullable|array',
+            'warehouse_ids.*'                   => 'exists:warehouses,id',
         ];
 
         $validated = $request->validate($rules);
+        $shouldSyncWarehouses = $request->has('warehouse_ids') || $request->boolean('has_warehouse_ids');
+        $warehouseIds = array_values(array_unique(array_map('intval', (array) ($validated['warehouse_ids'] ?? []))));
 
         if ($material->isDraft()) {
             if ($saveAction === 'finalize') {
-                $finalized = $this->finalizationService->finalize($material, $validated, Auth::user());
+                $finalized = DB::transaction(function () use ($material, $validated, $shouldSyncWarehouses, $warehouseIds) {
+                    $fin = $this->finalizationService->finalize($material, $validated, Auth::user());
+                    if ($shouldSyncWarehouses) {
+                        $this->syncMaterialWarehouses($fin, $warehouseIds);
+                    }
+                    return $fin;
+                });
                 $msg = $finalized->initial_stock_posted
                     ? "Material '{$finalized->name}' finalized and Initial Stock posted successfully."
                     : "Material '{$finalized->name}' finalized successfully.";
                 return redirect()->route('masters.materials.index')->with('success', $msg);
             }
 
-            $saved = $this->finalizationService->saveDraft($validated, $material, Auth::user());
+            $saved = DB::transaction(function () use ($material, $validated, $shouldSyncWarehouses, $warehouseIds) {
+                $draft = $this->finalizationService->saveDraft($validated, $material, Auth::user());
+                if ($shouldSyncWarehouses) {
+                    $this->syncMaterialWarehouses($draft, $warehouseIds);
+                }
+                return $draft;
+            });
             return redirect()->route('masters.materials.index')
                 ->with('success', "Draft material '{$saved->name}' updated (no stock posted).");
         }
 
         // Finalized or Inactive material update (Initial Stock cannot be touched)
-        $updated = $this->finalizationService->updateFinalized($material, $validated, Auth::user());
+        $updated = DB::transaction(function () use ($material, $validated, $shouldSyncWarehouses, $warehouseIds) {
+            $upd = $this->finalizationService->updateFinalized($material, $validated, Auth::user());
+            if ($shouldSyncWarehouses) {
+                $this->syncMaterialWarehouses($upd, $warehouseIds);
+            }
+            return $upd;
+        });
 
         return redirect()->route('masters.materials.index')
             ->with('success', "Material '{$updated->name}' updated successfully.");
@@ -422,14 +454,33 @@ class MaterialController extends Controller
             });
         }
 
-        if ($warehouseId = $request->input('warehouse_id')) {
-            $query->where('warehouse_id', $warehouseId);
+        $selectedWarehouseIds = Warehouse::resolveSelectedFilterIds($request);
+        if (!empty($selectedWarehouseIds)) {
+            $query->whereIn('warehouse_id', $selectedWarehouseIds);
         }
 
         $rows = $query->latest('id')->paginate(25)->withQueryString();
         $warehouses = Warehouse::orderBy('name')->get();
 
-        return view('masters.materials.initial-stock-report', compact('rows', 'warehouses'));
+        return view('masters.materials.initial-stock-report', compact('rows', 'warehouses', 'selectedWarehouseIds'));
+    }
+
+    protected function syncMaterialWarehouses(Material $material, array $warehouseIds): void
+    {
+        $oldIds = $material->warehouses()->pluck('warehouses.id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        sort($warehouseIds);
+        $material->warehouses()->sync($warehouseIds);
+
+        if ($oldIds !== $warehouseIds) {
+            $this->finalizationService->recordAudit(
+                $material,
+                'Update',
+                'eligible_warehouses',
+                empty($oldIds) ? 'All' : implode(',', $oldIds),
+                empty($warehouseIds) ? 'All' : implode(',', $warehouseIds),
+                Auth::user()
+            );
+        }
     }
 
     protected function normalizeInputs(Request $request, ?Material $existing = null): void

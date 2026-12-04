@@ -94,9 +94,14 @@ class MasterDeleteAndEditTest extends TestCase
 
         // Edit
         $newName = 'Updated Warehouse ' . uniqid();
+        $state = \App\Models\StateMaster::active()->firstOrFail();
         $resEdit = $this->actingAs($this->admin)->put(route('masters.warehouses.update', $wh), [
             'name' => $newName,
             'type' => 'Finished Goods',
+            'address_line_1' => 'Plot 99, MIDC',
+            'country' => 'India',
+            'state_id' => $state->id,
+            'city' => 'Pune',
             'status' => 'Active',
         ]);
         $resEdit->assertRedirect();

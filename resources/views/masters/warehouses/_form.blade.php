@@ -1,12 +1,31 @@
 @php
     $isEdit = isset($warehouse) && $warehouse->exists;
     $hasTx = $isEdit ? $warehouse->hasInventoryTransactions() : false;
+    $disableBlockers = ($isEdit && $warehouse->detailed_location_tracking)
+        ? $warehouse->detailedTrackingDisableBlockers()
+        : [];
+    $trackingLocked = !empty($disableBlockers);
     $selectedTypeId = old('warehouse_type_id', $warehouse->warehouse_type_id ?? null);
     $selectedCountry = old('country', $warehouse->country ?? 'India');
     $selectedStateId = old('state_id', $warehouse->state_id ?? null);
     $selectedTracking = (string) old('detailed_location_tracking', ($warehouse->detailed_location_tracking ?? false) ? '1' : '0');
     $selectedDefault = (string) old('is_default', ($warehouse->is_default ?? false) ? '1' : '0');
     $selectedStatus = old('status', $warehouse->status ?? 'Active');
+    $origTracking = $isEdit ? ($warehouse->detailed_location_tracking ? '1' : '0') : '0';
+    $origDefault = $isEdit ? ($warehouse->is_default ? '1' : '0') : '0';
+    $origStatus = $isEdit ? ($warehouse->status ?? 'Active') : 'Active';
+    $showReasonOnLoad = $isEdit && (
+        $errors->has('code_change_reason')
+        || $errors->has('change_reason')
+        || old('code_change_reason')
+        || old('change_reason')
+        || ($errors->any() && (
+            old('code', $warehouse->code) !== $warehouse->code
+            || (string) old('detailed_location_tracking', $origTracking) !== $origTracking
+            || (string) old('is_default', $origDefault) !== $origDefault
+            || old('status', $origStatus) !== $origStatus
+        ))
+    );
 @endphp
 
 @if($errors->any())
@@ -19,10 +38,26 @@
     </div>
 @endif
 
-<div class="row g-3">
-    <div class="col-md-4">
+<div class="row g-3"
+    @if($isEdit)
+        data-wh-edit-watch="1"
+        data-orig-code="{{ $warehouse->code }}"
+        data-orig-tracking="{{ $origTracking }}"
+        data-orig-default="{{ $origDefault }}"
+        data-orig-status="{{ $origStatus }}"
+    @endif>
+    <div class="col-md-2">
+        <label class="form-label">Warehouse ID</label>
+        <input type="text" class="form-control bg-light fw-semibold"
+            value="{{ $isEdit ? '#' . $warehouse->id : 'Auto-generated' }}" readonly>
+    </div>
+    <div class="col-md-3">
         <label class="form-label required">Warehouse Code</label>
-        <input type="text" name="code" class="form-control" value="{{ old('code', $warehouse->code ?? ($suggestedCode ?? '')) }}"
+        <input type="text" name="code" id="whCodeInput" class="form-control"
+            value="{{ old('code', $warehouse->code ?? ($suggestedCode ?? '')) }}"
+            data-next-code-url="{{ route('masters.warehouses.next-code') }}"
+            data-auto-code="{{ $isEdit ? '0' : '1' }}"
+            data-suggested-code="{{ !$isEdit ? ($suggestedCode ?? '') : '' }}"
             placeholder="e.g. WH-RM-001" {{ $hasTx ? 'readonly' : '' }} required>
         @if($hasTx)
             <div class="form-text text-muted small">Locked because inventory transactions exist.</div>
@@ -32,7 +67,7 @@
         <label class="form-label required">Warehouse Name</label>
         <input type="text" name="name" class="form-control" value="{{ old('name', $warehouse->name ?? '') }}" placeholder="e.g. Raw Material Warehouse" required>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2">
         <label class="form-label required">Status</label>
         <select name="status" class="form-select" required>
             <option value="Active" {{ $selectedStatus === 'Active' ? 'selected' : '' }}>Active</option>
@@ -50,7 +85,10 @@
         <select name="warehouse_type_id" id="whTypeSelect" class="form-select" required>
             <option value="">Select Warehouse Type</option>
             @foreach($warehouseTypes as $wt)
-                <option value="{{ $wt->id }}" {{ (string) $selectedTypeId === (string) $wt->id ? 'selected' : '' }}>
+                <option value="{{ $wt->id }}"
+                    data-type-name="{{ $wt->name }}"
+                    data-prefix="WH-{{ \App\Models\Warehouse::codePrefixForType($wt->name) }}-"
+                    {{ (string) $selectedTypeId === (string) $wt->id ? 'selected' : '' }}>
                     {{ $wt->name }} ({{ $wt->code }})
                 </option>
             @endforeach
@@ -148,11 +186,21 @@
 
     <div class="col-md-4">
         <label class="form-label required">Detailed Location Tracking</label>
-        <select name="detailed_location_tracking" class="form-select" required>
-            <option value="0" {{ $selectedTracking === '0' ? 'selected' : '' }}>No (Warehouse Level Only)</option>
-            <option value="1" {{ $selectedTracking === '1' ? 'selected' : '' }}>Yes (Storage Location Hierarchy)</option>
-        </select>
-        <div class="form-text small">Controls whether storage location selection is required in stock transactions.</div>
+        @if($trackingLocked)
+            <input type="hidden" name="detailed_location_tracking" value="1">
+            <select name="_detailed_location_tracking_display" id="whDetailedTrackingSelect" class="form-select" disabled>
+                <option value="1" selected>Yes (Storage Location Hierarchy)</option>
+            </select>
+            <div class="form-text text-warning small fw-medium mt-1">
+                <i class="bi bi-shield-lock me-1"></i>Cannot disable directly: {{ implode(' ', $disableBlockers) }}
+            </div>
+        @else
+            <select name="detailed_location_tracking" id="whDetailedTrackingSelect" class="form-select" required>
+                <option value="0" {{ $selectedTracking === '0' ? 'selected' : '' }}>No (Warehouse Level Only)</option>
+                <option value="1" {{ $selectedTracking === '1' ? 'selected' : '' }}>Yes (Storage Location Hierarchy)</option>
+            </select>
+            <div class="form-text small">Controls whether storage location selection is required in stock transactions.</div>
+        @endif
     </div>
 
     <div class="col-md-4">
@@ -163,12 +211,22 @@
 
     <div class="col-md-4">
         <label class="form-label">Default Warehouse</label>
-        <select name="is_default" class="form-select">
+        <select name="is_default" id="whDefaultSelect" class="form-select">
             <option value="0" {{ $selectedDefault === '0' ? 'selected' : '' }}>No</option>
             <option value="1" {{ $selectedDefault === '1' ? 'selected' : '' }}>Yes (Default Active Warehouse)</option>
         </select>
         <div class="form-text small">Only one active default warehouse is allowed; selecting Yes switches default automatically.</div>
     </div>
+
+    @if($isEdit)
+        <div class="col-12 {{ $showReasonOnLoad ? '' : 'd-none' }}" id="whChangeReasonWrap">
+            <label class="form-label">Change Reason <span class="text-muted fw-normal">(logged in Warehouse Configuration History)</span></label>
+            <input type="text" name="code_change_reason" id="whChangeReasonInput"
+                class="form-control @error('code_change_reason') is-invalid @enderror"
+                value="{{ old('code_change_reason', old('change_reason', '')) }}"
+                placeholder="Optional reason for updating code, detailed location tracking, default setting, or status">
+        </div>
+    @endif
 
     <div class="col-12">
         <label class="form-label">Remarks</label>

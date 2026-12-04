@@ -9,6 +9,23 @@ use Illuminate\Support\Facades\DB;
 class DocumentNumberService
 {
     /**
+     * Preview the next document number without incrementing sequence state.
+     */
+    public function preview(string $documentType): string
+    {
+        $config = DocumentNumbering::where('document_type', $documentType)->first();
+
+        if (!$config) {
+            $prefix = strtoupper(substr($documentType, 0, 3));
+            return $this->formatNumber($prefix, 1, '{PREFIX}/{FY}/{NUM}');
+        }
+
+        $nextNumber = ($config->current_number > 0) ? $config->current_number + 1 : $config->starting_number;
+
+        return $this->formatNumber($config->prefix, $nextNumber, $config->number_format);
+    }
+
+    /**
      * Generate an atomic, unique document number with lockForUpdate.
      */
     public function generate(string $documentType): string
@@ -37,25 +54,27 @@ class DocumentNumberService
             $config->current_number = $nextNumber;
             $config->save();
 
-            // Financial year calculation (e.g. 26-27)
-            $now = Carbon::now();
-            $year = $now->year;
-            $month = $now->month;
-            if ($month >= 4) {
-                $fy = substr($year, -2) . '-' . substr($year + 1, -2);
-            } else {
-                $fy = substr($year - 1, -2) . '-' . substr($year, -2);
-            }
-
-            $paddedNum = str_pad($nextNumber, 4, '0', STR_PAD_LEFT);
-
-            $formatted = str_replace(
-                ['{PREFIX}', '{FY}', '{NUM}'],
-                [$config->prefix, $fy, $paddedNum],
-                $config->number_format
-            );
-
-            return $formatted;
+            return $this->formatNumber($config->prefix, $nextNumber, $config->number_format);
         });
+    }
+
+    private function formatNumber(string $prefix, int $number, string $numberFormat): string
+    {
+        $now = Carbon::now();
+        $year = $now->year;
+        $month = $now->month;
+        if ($month >= 4) {
+            $fy = substr((string) $year, -2) . '-' . substr((string) ($year + 1), -2);
+        } else {
+            $fy = substr((string) ($year - 1), -2) . '-' . substr((string) $year, -2);
+        }
+
+        $paddedNum = str_pad((string) $number, 4, '0', STR_PAD_LEFT);
+
+        return str_replace(
+            ['{PREFIX}', '{FY}', '{NUM}'],
+            [$prefix, $fy, $paddedNum],
+            $numberFormat
+        );
     }
 }

@@ -28,4 +28,9 @@ class InventoryTransaction extends Model
     {
         return $this->belongsTo(User::class, 'created_by');
     }
+
+    public function postedByUser()
+    {
+        return $this->belongsTo(User::class, 'posted_by');
+    }
 }

@@ -78,6 +78,20 @@
                         <div class="col-md-3"><label class="text-muted small">Max Stock Level</label><div class="fw-semibold">{{ $material->max_stock_level !== null ? $material->max_stock_level . ' ' . $uomCode : '-' }}</div></div>
                         <div class="col-md-3"><label class="text-muted small">Shelf Life</label><div class="fw-semibold">{{ $material->shelf_life_applicable ? ($material->shelf_life_days . ' Days') : 'N/A' }}</div></div>
                         <div class="col-12"><label class="text-muted small">Storage Instructions</label><div>{{ $material->storage_condition ?: '-' }}</div></div>
+                        <div class="col-12">
+                            <label class="text-muted small">Eligible / Allowed Warehouses</label>
+                            <div>
+                                @if($material->warehouses->isNotEmpty())
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        @foreach($material->warehouses as $ewh)
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">{{ $ewh->code }} - {{ $ewh->name }}</span>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <span class="text-muted">All Active Warehouses Allowed</span>
+                                @endif
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

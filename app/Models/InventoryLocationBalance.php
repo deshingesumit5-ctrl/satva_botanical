@@ -39,4 +39,9 @@ class InventoryLocationBalance extends Model
     {
         return $this->belongsTo(StorageLocation::class);
     }
+
+    public function lastTransaction()
+    {
+        return $this->belongsTo(InventoryTransaction::class, 'last_transaction_id');
+    }
 }

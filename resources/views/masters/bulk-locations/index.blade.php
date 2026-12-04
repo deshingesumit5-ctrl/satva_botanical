@@ -16,12 +16,12 @@
             <div class="card-sattva-body p-3">
                 <form action="{{ route('masters.bulk-locations.index') }}" method="GET" class="d-flex flex-wrap gap-2 align-items-center">
                     <div style="flex: 1 1 220px;">
-                        <select name="warehouse_id" class="form-select">
-                            <option value="">All Warehouses</option>
-                            @foreach($warehouses as $w)
-                                <option value="{{ $w->id }}" {{ (string) request('warehouse_id') === (string) $w->id ? 'selected' : '' }}>{{ $w->code }} - {{ $w->name }}</option>
-                            @endforeach
-                        </select>
+                        <x-multi-warehouse-picker
+                            name="warehouse_ids"
+                            :warehouses="$warehouses"
+                            :selected="$selectedWarehouseIds ?? []"
+                            placeholder="All Warehouses"
+                        />
                     </div>
                     <div style="flex: 0 1 140px;">
                         <select name="configuration_version" class="form-select">

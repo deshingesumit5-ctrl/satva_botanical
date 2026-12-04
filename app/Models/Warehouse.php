@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class Warehouse extends Model
@@ -66,6 +67,19 @@ class Warehouse extends Model
     public function storageLocations()
     {
         return $this->hasMany(StorageLocation::class);
+    }
+
+    public function locationStructures()
+    {
+        return $this->hasMany(WarehouseLocationStructure::class, 'warehouse_id')
+            ->orderByDesc('version_number')
+            ->orderByDesc('id');
+    }
+
+    public function materials()
+    {
+        return $this->belongsToMany(Material::class, 'material_warehouse', 'warehouse_id', 'material_id')
+            ->withTimestamps();
     }
 
     public function stockLots()
@@ -267,7 +281,7 @@ class Warehouse extends Model
         ];
     }
 
-    public static function generateNextCode(?string $typeName = null): string
+    public static function codePrefixForType(?string $typeName = null): string
     {
         $prefixMap = [
             'Raw Material'   => 'RM',
@@ -281,8 +295,20 @@ class Warehouse extends Model
             'Waste'          => 'WS',
             'Rejected'       => 'RJ',
             'General'        => 'GN',
+            'Other'          => 'OT',
         ];
-        $sub = $prefixMap[$typeName] ?? strtoupper(substr(preg_replace('/[^A-Za-z]/', '', (string) $typeName), 0, 2) ?: 'WH');
+
+        $trimmed = trim((string) $typeName);
+        if (isset($prefixMap[$trimmed])) {
+            return $prefixMap[$trimmed];
+        }
+
+        return strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $trimmed), 0, 2) ?: 'WH');
+    }
+
+    public static function generateNextCode(?string $typeName = null): string
+    {
+        $sub = static::codePrefixForType($typeName);
         $seq = static::withTrashed()->count() + 1;
         do {
             $code = 'WH-' . $sub . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
@@ -291,5 +317,33 @@ class Warehouse extends Model
         } while ($exists);
 
         return $code;
+    }
+
+    /**
+     * Resolve selected warehouse IDs from either multi-select `warehouse_ids[]` or single `warehouse_id`.
+     *
+     * @return array<int, int>
+     */
+    public static function resolveSelectedFilterIds(Request $request): array
+    {
+        $ids = [];
+        if ($request->filled('warehouse_ids')) {
+            $raw = is_array($request->input('warehouse_ids'))
+                ? $request->input('warehouse_ids')
+                : explode(',', (string) $request->input('warehouse_ids'));
+            foreach ($raw as $id) {
+                if (is_numeric($id) && (int) $id > 0) {
+                    $ids[] = (int) $id;
+                }
+            }
+        }
+        if (empty($ids) && $request->filled('warehouse_id')) {
+            $wid = $request->input('warehouse_id');
+            if (is_numeric($wid) && (int) $wid > 0) {
+                $ids[] = (int) $wid;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 }

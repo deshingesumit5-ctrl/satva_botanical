@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\Plant;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\StateMaster;
 use App\Models\User;
 use App\Models\Warehouse;
 use Tests\TestCase;
@@ -57,11 +58,16 @@ class MasterCrudTest extends TestCase
         $response->assertStatus(200);
 
         $plant = Plant::first();
+        $state = StateMaster::active()->first();
         $storeResponse = $this->actingAs($this->admin)->post(route('masters.warehouses.store'), [
             'code' => 'WH-TEST',
             'name' => 'Cold Storage Warehouse',
             'plant_id' => $plant->id,
             'type' => 'Raw Material',
+            'address_line_1' => 'Plot 1, Industrial Area',
+            'country' => 'India',
+            'state_id' => $state->id,
+            'city' => 'Haridwar',
             'status' => 'Active',
         ]);
 

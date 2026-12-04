@@ -307,6 +307,29 @@
             </div>
         @endif
 
+        <div class="col-12">
+            @php
+                $selectedEligibleWhIds = (array) old(
+                    'warehouse_ids',
+                    $isEdit ? $material->warehouses->pluck('id')->all() : []
+                );
+            @endphp
+            <label class="form-label">
+                Eligible / Allowed Warehouses
+                <span class="text-muted fw-normal text-lowercase" style="font-size: 11px;">(leave blank = all active warehouses allowed)</span>
+            </label>
+            <x-multi-warehouse-picker
+                name="warehouse_ids"
+                id="materialEligibleWarehousesPicker"
+                :warehouses="$warehouses"
+                :selected="$selectedEligibleWhIds"
+                placeholder="All Active Warehouses Allowed"
+                :track-presence="true"
+            />
+            @error('warehouse_ids')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+            @error('warehouse_ids.*')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+        </div>
+
         <div class="col-md-6 col-12">
             <label class="form-label">Storage Instructions</label>
             <textarea name="storage_condition" class="form-control" rows="2"

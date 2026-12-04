@@ -19,8 +19,10 @@
                 <div class="col-md-3">
                     <select name="status" class="form-select">
                         <option value="">All Status</option>
+                        <option value="Posted" {{ request('status') === 'Posted' ? 'selected' : '' }}>Posted</option>
                         <option value="Completed" {{ request('status') === 'Completed' ? 'selected' : '' }}>Completed</option>
                         <option value="Pending" {{ request('status') === 'Pending' ? 'selected' : '' }}>Pending</option>
+                        <option value="Reversed" {{ request('status') === 'Reversed' ? 'selected' : '' }}>Reversed</option>
                     </select>
                 </div>
                 <div class="col-md-3 d-flex gap-2">
@@ -51,7 +53,7 @@
                     <tr>
                         <td>{{ $transfers->firstItem() + $idx }}</td>
                         <td class="fw-bold text-success">{{ $t->transfer_number }}</td>
-                        <td>{{ $t->created_at->format('d-m-Y H:i') }}</td>
+                        <td>{{ ($t->transfer_date ?? $t->created_at)?->format('d-m-Y H:i') }}</td>
                         <td>{{ $t->fromWarehouse->name ?? '-' }}</td>
                         <td>{{ $t->toWarehouse->name ?? '-' }}</td>
                         <td><span class="badge bg-light text-dark border">{{ $t->stockLot?->lot_number ?? '1 item' }} ({{ (float) $t->quantity }})</span></td>

@@ -15,12 +15,12 @@
             <form action="{{ route('masters.materials.initial-stock-report') }}" method="GET" class="row g-2 align-items-center">
                 <div class="col-md-5"><input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search material code, name, lot number..."></div>
                 <div class="col-md-4">
-                    <select name="warehouse_id" class="form-select">
-                        <option value="">All Warehouses</option>
-                        @foreach($warehouses as $wh)
-                            <option value="{{ $wh->id }}" {{ (string) request('warehouse_id') === (string) $wh->id ? 'selected' : '' }}>{{ $wh->name }}</option>
-                        @endforeach
-                    </select>
+                    <x-multi-warehouse-picker
+                        name="warehouse_ids"
+                        :warehouses="$warehouses"
+                        :selected="$selectedWarehouseIds ?? []"
+                        placeholder="All Warehouses"
+                    />
                 </div>
                 <div class="col-md-3 d-flex gap-2">
                     <button type="submit" class="btn btn-dark-filter flex-grow-1">Filter</button>

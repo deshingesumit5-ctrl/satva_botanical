@@ -61,6 +61,16 @@ class WarehouseLocationStructure extends Model
         return $this->belongsTo(User::class, 'activated_by');
     }
 
+    public function updatedByUser()
+    {
+        return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function storageLocations()
+    {
+        return $this->hasMany(StorageLocation::class, 'structure_id');
+    }
+
     public function isDraft(): bool
     {
         return $this->status === self::STATUS_DRAFT;

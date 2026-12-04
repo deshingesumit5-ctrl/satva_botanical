@@ -633,6 +633,29 @@ class StockService
         $this->validateLotEligible($lot, $qty, $expectedMaterialId);
     }
 
+    protected function validateLotQcAndExpiry(StockLot $lot, string $actionVerb = 'allocated'): void
+    {
+        if ($lot->status !== 'Active') {
+            throw new RuntimeException("Lot {$lot->lot_number} is not available (status: {$lot->status}).");
+        }
+        if ($lot->qc_status === 'QC Rejected' || $lot->qc_status === 'Rejected') {
+            throw new RuntimeException("QC-rejected lot {$lot->lot_number} cannot be {$actionVerb}.");
+        }
+        if ($lot->qc_status === 'QC Hold' || $lot->qc_status === 'Hold') {
+            throw new RuntimeException("Lot {$lot->lot_number} is currently in QC Hold and cannot be {$actionVerb}.");
+        }
+        if ($lot->qc_status === 'QC Pending' || $lot->qc_status === 'Pending') {
+            $suffix = $actionVerb === 'transferred' ? 'transfer' : 'outward issue';
+            throw new RuntimeException("Lot {$lot->lot_number} is QC Pending and not eligible for {$suffix}.");
+        }
+        if ($lot->qc_status !== null && !in_array($lot->qc_status, ['QC Approved', 'Released', 'Approved'], true)) {
+            throw new RuntimeException("Lot {$lot->lot_number} has QC status '{$lot->qc_status}' and cannot be {$actionVerb}.");
+        }
+        if ($lot->expiry_date && Carbon::parse($lot->expiry_date)->lt(Carbon::today())) {
+            throw new RuntimeException("Expired lot {$lot->lot_number} (expired on {$lot->expiry_date->format('d-m-Y')}) cannot be {$actionVerb}.");
+        }
+    }
+
     protected function validateLotEligible(StockLot $lot, float $qty, ?int $expectedMaterialId = null): void
     {
         if ($qty <= 0) {
@@ -641,21 +664,7 @@ class StockService
         if ($expectedMaterialId !== null && (int) $lot->material_id !== $expectedMaterialId) {
             throw new RuntimeException("Selected lot {$lot->lot_number} does not belong to the required material.");
         }
-        if ($lot->status !== 'Active') {
-            throw new RuntimeException("Lot {$lot->lot_number} is not available (status: {$lot->status}).");
-        }
-        if ($lot->qc_status === 'QC Rejected') {
-            throw new RuntimeException("QC-rejected lot {$lot->lot_number} cannot be allocated.");
-        }
-        if ($lot->qc_status === 'QC Hold') {
-            throw new RuntimeException("Lot {$lot->lot_number} is currently in QC Hold and cannot be allocated.");
-        }
-        if ($lot->qc_status === 'QC Pending' || $lot->qc_status === 'Pending') {
-            throw new RuntimeException("Lot {$lot->lot_number} is QC Pending and not eligible for outward issue.");
-        }
-        if ($lot->expiry_date && Carbon::parse($lot->expiry_date)->lt(Carbon::today())) {
-            throw new RuntimeException("Expired lot {$lot->lot_number} (expired on {$lot->expiry_date->format('d-m-Y')}) cannot be allocated.");
-        }
+        $this->validateLotQcAndExpiry($lot, 'allocated');
         if ((float) $lot->available_qty < $qty) {
             $lot->loadMissing('material.baseUom', 'product.baseUom');
             $uom = $lot->material?->baseUom ?? $lot->product?->baseUom;
@@ -911,14 +920,30 @@ class StockService
     /**
      * Atomic transfer supporting both same-warehouse location-to-location and inter-warehouse transfers.
      */
-    public function transfer(int $sourceLotId, int $destWarehouseId, ?int $destLocationId, float $qty, string $reason, int $userId): array
-    {
-        return DB::transaction(function () use ($sourceLotId, $destWarehouseId, $destLocationId, $qty, $reason, $userId) {
+    public function transfer(
+        int $sourceLotId,
+        int $destWarehouseId,
+        ?int $destLocationId,
+        float $qty,
+        string $reason,
+        int $userId,
+        string|Carbon|null $transferDate = null,
+        ?string $transferNumber = null
+    ): array {
+        return DB::transaction(function () use ($sourceLotId, $destWarehouseId, $destLocationId, $qty, $reason, $userId, $transferDate, $transferNumber) {
             if ($qty <= 0) {
                 throw new RuntimeException('Transfer quantity must be greater than zero.');
             }
 
-            $sourceLot = StockLot::where('id', $sourceLotId)->lockForUpdate()->firstOrFail();
+            $effectiveDate = $transferDate ? Carbon::parse($transferDate) : now();
+            $sourceLot = StockLot::with(['material', 'product'])->where('id', $sourceLotId)->lockForUpdate()->firstOrFail();
+
+            $sourceWh = Warehouse::find($sourceLot->warehouse_id);
+            if (!$sourceWh || $sourceWh->status !== 'Active') {
+                throw new RuntimeException('Selected Source Warehouse is inactive or does not exist.');
+            }
+
+            $this->validateLotQcAndExpiry($sourceLot, 'transferred');
 
             if ((float) $sourceLot->available_qty < $qty) {
                 throw new RuntimeException("Cannot transfer {$qty}. Only {$sourceLot->available_qty} available in lot {$sourceLot->lot_number}.");
@@ -930,6 +955,8 @@ class StockService
             if ((int) $sourceLot->warehouse_id === $destWarehouseId && (int) ($sourceLot->storage_location_id ?? 0) === (int) ($effectiveDestLocId ?? 0)) {
                 throw new RuntimeException('Destination Warehouse and Storage Location must differ from the source.');
             }
+
+            $uomId = $sourceLot->material?->base_uom_id ?? $sourceLot->product?->base_uom_id;
 
             // Deduct from source lot
             $sourceLot->available_qty = (float) $sourceLot->available_qty - $qty;
@@ -982,6 +1009,8 @@ class StockService
             $tx = $this->recordInventoryTransaction('STOCK_TRANSFER', 'Transfer', [
                 'warehouse_id'         => $sourceLot->warehouse_id,
                 'source_document_type' => 'Transfer',
+                'source_document_no'   => $transferNumber,
+                'transaction_date'     => $effectiveDate,
                 'remarks'              => $reason,
                 'created_by'           => $userId,
             ], [
@@ -994,6 +1023,7 @@ class StockService
                     'transaction_type'    => 'Transfer Out',
                     'inward_quantity'     => 0,
                     'outward_quantity'    => $qty,
+                    'uom_id'              => $uomId,
                 ],
                 [
                     'material_id'         => $destLot->material_id,
@@ -1004,11 +1034,14 @@ class StockService
                     'transaction_type'    => 'Transfer In',
                     'inward_quantity'     => $qty,
                     'outward_quantity'    => 0,
+                    'uom_id'              => $uomId,
                 ],
             ]);
 
             $this->syncLocationBalance($sourceLot, $tx->id);
             $this->syncLocationBalance($destLot, $tx->id);
+
+            $ledgerRef = $transferNumber ?: $tx->transaction_number;
 
             $sourceBalance = StockLot::where('material_id', $sourceLot->material_id)
                 ->where('product_id', $sourceLot->product_id)
@@ -1016,7 +1049,7 @@ class StockService
                 ->sum('available_qty');
 
             StockLedger::create([
-                'transaction_date'    => now(),
+                'transaction_date'    => $effectiveDate,
                 'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
                 'material_id'         => $sourceLot->material_id,
                 'product_id'          => $sourceLot->product_id,
@@ -1031,7 +1064,7 @@ class StockService
                 'warehouse_id'        => $sourceLot->warehouse_id,
                 'storage_location_id' => $sourceLot->storage_location_id,
                 'reference_type'      => 'Transfer',
-                'reference_no'        => $tx->transaction_number,
+                'reference_no'        => $ledgerRef,
                 'remarks'             => "Transfer out to WH #{$destWarehouseId}: {$reason}",
                 'created_by'          => $userId,
             ]);
@@ -1042,7 +1075,7 @@ class StockService
                 ->sum('available_qty');
 
             StockLedger::create([
-                'transaction_date'    => now(),
+                'transaction_date'    => $effectiveDate,
                 'transaction_number'  => $this->docService->generate('Stock Ledger Entry'),
                 'material_id'         => $destLot->material_id,
                 'product_id'          => $destLot->product_id,
@@ -1057,18 +1090,20 @@ class StockService
                 'warehouse_id'        => $destWarehouseId,
                 'storage_location_id' => $effectiveDestLocId,
                 'reference_type'      => 'Transfer',
-                'reference_no'        => $tx->transaction_number,
+                'reference_no'        => $ledgerRef,
                 'remarks'             => "Transfer in from WH #{$sourceLot->warehouse_id}: {$reason}",
                 'created_by'          => $userId,
             ]);
 
             AuditService::log('Inventory', 'Stock Transfer', "Lot: {$sourceLot->lot_number}", null, [
-                'from_wh'  => $sourceLot->warehouse_id,
-                'from_loc' => $sourceLot->storage_location_id,
-                'to_wh'    => $destWarehouseId,
-                'to_loc'   => $effectiveDestLocId,
-                'qty'      => $qty,
-                'reason'   => $reason,
+                'transfer_number' => $transferNumber,
+                'transfer_date'   => $effectiveDate->toDateTimeString(),
+                'from_wh'         => $sourceLot->warehouse_id,
+                'from_loc'        => $sourceLot->storage_location_id,
+                'to_wh'           => $destWarehouseId,
+                'to_loc'          => $effectiveDestLocId,
+                'qty'             => $qty,
+                'reason'          => $reason,
             ], $reason);
 
             return ['source' => $sourceLot, 'destination' => $destLot, 'transaction' => $tx];
@@ -1273,11 +1308,14 @@ class StockService
     public function suggestLotsFifoFefo(int $materialId, string $mode = 'FEFO', ?int $warehouseId = null): Collection
     {
         $today = Carbon::today()->toDateString();
-        $query = StockLot::with(['warehouse', 'storageLocation'])
+        $query = StockLot::with(['warehouse', 'storageLocation', 'material.baseUom', 'product.baseUom'])
             ->where('material_id', $materialId)
             ->where('status', 'Active')
             ->where('available_qty', '>', 0)
-            ->whereNotIn('qc_status', ['QC Pending', 'Pending', 'QC Hold', 'Hold', 'QC Rejected', 'Rejected'])
+            ->where(function ($q) {
+                $q->whereNull('qc_status')
+                    ->orWhereIn('qc_status', ['QC Approved', 'Released', 'Approved']);
+            })
             ->where(function ($q) use ($today) {
                 $q->whereNull('expiry_date')->orWhere('expiry_date', '>=', $today);
             })

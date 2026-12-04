@@ -29,6 +29,7 @@
                             <div class="col-5 text-muted">Warehouse Type</div><div class="col-7">{{ $warehouse->display_type }}</div>
                             <div class="col-5 text-muted">Plant</div><div class="col-7">{{ $warehouse->plant?->name ?? '-' }}</div>
                             <div class="col-5 text-muted">Storage Condition</div><div class="col-7">{{ $warehouse->storage_condition ?? 'Ambient' }}</div>
+                            <div class="col-5 text-muted">Description</div><div class="col-7">{{ $warehouse->description ?: '-' }}</div>
                             <div class="col-5 text-muted">Address</div>
                             <div class="col-7">
                                 {{ $warehouse->address_line_1 ?? $warehouse->address ?? '-' }}
@@ -51,6 +52,7 @@
                                 </span>
                             </div>
                             <div class="col-5 text-muted">Status</div><div class="col-7"><x-status-badge :status="$warehouse->status" /></div>
+                            <div class="col-5 text-muted">Remarks</div><div class="col-7">{{ $warehouse->remarks ?: '-' }}</div>
                         </div>
                     </div>
                 </div>
@@ -69,7 +71,23 @@
                             </div>
                             <div class="col-6 text-muted">Storage Configuration Status</div>
                             <div class="col-6 fw-semibold">{{ $warehouse->detailed_location_tracking ? ($warehouse->storage_configuration_status ?? 'Not Configured') : 'Not Applicable / Warehouse Level' }}</div>
-                            <div class="col-6 text-muted">Total Storage Locations</div>
+                            <div class="col-6 text-muted">Active Location Structure Configuration</div>
+                            <div class="col-6 fw-semibold">
+                                @if($activeStructure)
+                                    <a href="{{ route('masters.location-structures.show', $activeStructure) }}" class="text-decoration-none">
+                                        {{ $activeStructure->configuration_name }} ({{ $activeStructure->configuration_code }})
+                                    </a>
+                                @else
+                                    {{ $warehouse->detailed_location_tracking ? 'Not Configured' : 'Not Applicable' }}
+                                @endif
+                            </div>
+                            <div class="col-6 text-muted">Configuration Version</div>
+                            <div class="col-6">{{ $activeStructure ? 'V' . $activeStructure->version_number . ' (' . $activeStructure->status . ')' : '-' }}</div>
+                            <div class="col-6 text-muted">Total Configured Levels</div>
+                            <div class="col-6">{{ $activeStructure ? $activeStructure->total_levels : '-' }}</div>
+                            <div class="col-6 text-muted">Location Hierarchy Summary</div>
+                            <div class="col-6 fw-semibold">{{ $hierarchySummary ?: '-' }}</div>
+                            <div class="col-6 text-muted">Number of Storage Locations</div>
                             <div class="col-6 fw-semibold">{{ $locationCount }} ({{ $activeLocationCount }} Active)</div>
                         </div>
                         <div class="alert alert-light border small mb-0">

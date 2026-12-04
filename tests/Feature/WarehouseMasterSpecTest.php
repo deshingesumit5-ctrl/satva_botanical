@@ -88,10 +88,16 @@ class WarehouseMasterSpecTest extends TestCase
 
     public function test_code_lock_and_detailed_location_tracking_disable_guards(): void
     {
+        $state = StateMaster::active()->firstOrFail();
+
         $wh = Warehouse::create([
             'code' => 'WH-GUARD-' . uniqid(),
             'name' => 'Guard Test WH',
             'type' => 'Raw Material',
+            'address_line_1' => 'Plot 10, MIDC',
+            'country' => 'India',
+            'state_id' => $state->id,
+            'city' => 'Pune',
             'detailed_location_tracking' => true,
             'status' => 'Active',
         ]);
@@ -108,6 +114,10 @@ class WarehouseMasterSpecTest extends TestCase
             'code' => $wh->code,
             'name' => $wh->name,
             'type' => 'Raw Material',
+            'address_line_1' => $wh->address_line_1,
+            'country' => $wh->country,
+            'state_id' => $wh->state_id,
+            'city' => $wh->city,
             'detailed_location_tracking' => '0',
             'status' => 'Active',
         ]);
@@ -143,6 +153,10 @@ class WarehouseMasterSpecTest extends TestCase
             'code' => 'WH-NEW-CODE',
             'name' => $wh->name,
             'type' => 'Raw Material',
+            'address_line_1' => $wh->address_line_1,
+            'country' => $wh->country,
+            'state_id' => $wh->state_id,
+            'city' => $wh->city,
             'detailed_location_tracking' => '1',
             'status' => 'Active',
         ]);

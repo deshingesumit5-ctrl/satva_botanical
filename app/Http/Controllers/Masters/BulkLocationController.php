@@ -21,8 +21,9 @@ class BulkLocationController extends Controller
     {
         $query = LocationGenerationLog::with(['warehouse', 'structure', 'generatedByUser']);
 
-        if ($warehouseId = $request->input('warehouse_id')) {
-            $query->where('warehouse_id', $warehouseId);
+        $selectedWarehouseIds = Warehouse::resolveSelectedFilterIds($request);
+        if (!empty($selectedWarehouseIds)) {
+            $query->whereIn('warehouse_id', $selectedWarehouseIds);
         }
         if ($status = $request->input('status')) {
             $query->where('status', $status);
@@ -68,7 +69,7 @@ class BulkLocationController extends Controller
             ->sort()
             ->values();
 
-        return view('masters.bulk-locations.index', compact('logs', 'warehouses', 'versions'));
+        return view('masters.bulk-locations.index', compact('logs', 'warehouses', 'versions', 'selectedWarehouseIds'));
     }
 
     public function create(Request $request)

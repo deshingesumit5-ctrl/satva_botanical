@@ -124,6 +124,12 @@ class Material extends Model
         return $this->hasOne(MaterialInitialStock::class, 'material_id');
     }
 
+    public function warehouses()
+    {
+        return $this->belongsToMany(Warehouse::class, 'material_warehouse', 'material_id', 'warehouse_id')
+            ->withTimestamps();
+    }
+
     public function auditLogs()
     {
         return $this->hasMany(MaterialAuditLog::class, 'material_id')->orderByDesc('performed_at')->orderByDesc('id');

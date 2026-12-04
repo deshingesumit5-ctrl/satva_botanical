@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LocationType;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class LocationTypeController extends Controller
 {
@@ -94,7 +94,16 @@ class LocationTypeController extends Controller
 
         AuditService::log('masters', $locationType->code, 'create', null, $locationType->toArray(), 'Created location type');
 
-        return redirect()->route('masters.location-types.index')->with('success', "Location Type '{$locationType->name}' created successfully.");
+        $msg = "Location Type '{$locationType->name}' created successfully.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.location-types.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.location-types.index')->with('success', $msg);
     }
 
     public function show(LocationType $locationType)
@@ -128,8 +137,8 @@ class LocationTypeController extends Controller
 
         if ($locationType->can_have_children && !(bool) $validated['can_have_children']) {
             if ($locationType->childTypes()->where('status', 'Active')->exists()) {
-                return back()->withInput()->withErrors([
-                    'can_have_children' => 'Cannot disable Can Have Child Locations while active child Location Types depend on it.',
+                throw ValidationException::withMessages([
+                    'can_have_children' => ['Cannot disable Can Have Child Locations while active child Location Types depend on it.'],
                 ]);
             }
         }
@@ -137,8 +146,8 @@ class LocationTypeController extends Controller
         if ($locationType->status === 'Active' && ($validated['status'] ?? 'Active') === 'Inactive') {
             $blockers = $locationType->dependencyBlockers();
             if (!empty($blockers)) {
-                return back()->withInput()->withErrors([
-                    'status' => 'Cannot deactivate Location Type: ' . implode(' ', $blockers),
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot deactivate Location Type: ' . implode(' ', $blockers)],
                 ]);
             }
         }
@@ -164,7 +173,16 @@ class LocationTypeController extends Controller
 
         AuditService::log('masters', $locationType->code, 'update', $old, $locationType->fresh()->toArray(), 'Updated location type');
 
-        return redirect()->route('masters.location-types.index')->with('success', "Location Type '{$locationType->name}' updated successfully.");
+        $msg = "Location Type '{$locationType->name}' updated successfully.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.location-types.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.location-types.index')->with('success', $msg);
     }
 
     public function toggleStatus(LocationType $locationType)
@@ -206,11 +224,17 @@ class LocationTypeController extends Controller
     {
         $id = $existing?->id;
 
+        $request->merge([
+            'code'                    => strtoupper(trim((string) $request->input('code', ''))),
+            'name'                    => trim((string) $request->input('name', '')),
+            'parent_location_type_id' => $request->filled('parent_location_type_id') ? $request->input('parent_location_type_id') : null,
+        ]);
+
         $validated = $request->validate([
-            'code'                     => ['required', 'string', 'max:30', Rule::unique('location_types', 'code')->ignore($id)],
-            'name'                     => ['required', 'string', 'max:100', Rule::unique('location_types', 'name')->ignore($id)],
+            'code'                     => ['required', 'string', 'max:30'],
+            'name'                     => ['required', 'string', 'max:100'],
             'description'              => 'nullable|string|max:1000',
-            'parent_location_type_id'  => 'nullable|exists:location_types,id',
+            'parent_location_type_id'  => 'nullable|integer|exists:location_types,id',
             'hierarchy_sequence'       => 'required|integer|min:1|max:50',
             'can_have_children'        => 'required|boolean',
             'allow_multiple_children'  => 'required|boolean',
@@ -224,11 +248,33 @@ class LocationTypeController extends Controller
         ]);
 
         $upperCode = strtoupper(trim($validated['code']));
-        $upperName = strtoupper(trim($validated['name']));
+        $trimmedName = trim($validated['name']);
+        $upperName = strtoupper($trimmedName);
         if ($upperCode === 'WAREHOUSE' || $upperName === 'WAREHOUSE') {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'name' => ['Warehouse is the root entity and cannot be created as a Location Type.'],
             ]);
+        }
+
+        $uniqueErrors = [];
+        $codeExists = LocationType::withTrashed()
+            ->whereRaw('LOWER(TRIM(code)) = ?', [mb_strtolower($upperCode)])
+            ->when($id, fn ($q) => $q->where('id', '!=', $id))
+            ->exists();
+        if ($codeExists) {
+            $uniqueErrors['code'] = ['The Location Type Code has already been taken.'];
+        }
+
+        $nameExists = LocationType::withTrashed()
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower($trimmedName)])
+            ->when($id, fn ($q) => $q->where('id', '!=', $id))
+            ->exists();
+        if ($nameExists) {
+            $uniqueErrors['name'] = ['The Location Type Name has already been taken.'];
+        }
+
+        if (!empty($uniqueErrors)) {
+            throw ValidationException::withMessages($uniqueErrors);
         }
 
         $parentId = isset($validated['parent_location_type_id']) && $validated['parent_location_type_id'] !== ''
@@ -238,18 +284,24 @@ class LocationTypeController extends Controller
         if ($parentId) {
             $parent = LocationType::find($parentId);
             if (!$parent) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'parent_location_type_id' => ['Selected Parent Location Type does not exist.'],
                 ]);
             }
+            $parentChangedOrNew = !$existing || (int) $existing->parent_location_type_id !== $parentId;
+            if ($parentChangedOrNew && $parent->status !== 'Active') {
+                throw ValidationException::withMessages([
+                    'parent_location_type_id' => ["Selected Parent Location Type '{$parent->name}' is Inactive and must be Active."],
+                ]);
+            }
             if (!$parent->can_have_children) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'parent_location_type_id' => ["'{$parent->name}' cannot have child locations and cannot be chosen as a parent."],
                 ]);
             }
             $probe = $existing ?? new LocationType();
             if ($probe->wouldCreateCycle($parentId)) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'parent_location_type_id' => ['Circular parent-child hierarchy is not allowed.'],
                 ]);
             }

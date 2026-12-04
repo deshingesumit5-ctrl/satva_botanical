@@ -149,6 +149,7 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::resource('employees', EmployeeController::class);
         Route::post('employees/{employee}/toggle-status', [EmployeeController::class, 'toggleStatus'])->name('employees.toggle-status');
 
+        Route::get('warehouses/next-code', [WarehouseController::class, 'nextCode'])->name('warehouses.next-code');
         Route::post('warehouses/types', [WarehouseController::class, 'storeType'])->name('warehouses.types.store');
         Route::resource('warehouses', WarehouseController::class);
         Route::post('warehouses/{warehouse}/toggle-status', [WarehouseController::class, 'toggleStatus'])->name('warehouses.toggle-status');
@@ -331,6 +332,8 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::get('dashboard', [InventoryDashboardController::class, 'index'])->name('dashboard');
 
         Route::get('location-mapping', [InventoryLocationMappingController::class, 'index'])->name('location-mapping.index');
+        Route::get('location-mapping/locations', [InventoryLocationMappingController::class, 'locations'])->name('location-mapping.locations');
+        Route::get('location-mapping/eligible-lots', [InventoryLocationMappingController::class, 'eligibleLots'])->name('location-mapping.eligible-lots');
         Route::get('location-mapping/fifo-suggestions', [InventoryLocationMappingController::class, 'fifoSuggestions'])->name('location-mapping.fifo-suggestions');
         Route::post('location-mapping/reserve', [InventoryLocationMappingController::class, 'reserve'])->name('location-mapping.reserve');
         Route::post('location-mapping/reservations/{reservation}/release', [InventoryLocationMappingController::class, 'releaseReservation'])->name('location-mapping.release-reservation');
@@ -343,6 +346,8 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::post('stock/opening-entry', [StockController::class, 'openingEntry'])->name('stock.opening-entry');
         Route::post('stock/store-opening-entry', [StockController::class, 'openingEntry'])->name('stock.store-opening-entry');
 
+        Route::get('transfers/locations', [StockTransferController::class, 'locations'])->name('transfers.locations');
+        Route::get('transfers/lots', [StockTransferController::class, 'lots'])->name('transfers.lots');
         Route::resource('transfers', StockTransferController::class);
         Route::resource('adjustments', StockAdjustmentController::class);
 

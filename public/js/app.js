@@ -42,6 +42,14 @@ document.addEventListener('DOMContentLoaded', function () {
     // Upgrade any existing inline modals on the page to match the Reference Add Warehouse modal design
     window.upgradeInlineModals(document);
 
+    // Initialize multi-warehouse pickers and warehouse form handlers
+    if (typeof window.initMultiWarehousePickers === 'function') {
+        window.initMultiWarehousePickers(document);
+    }
+    if (typeof window.syncWarehouseFormStates === 'function') {
+        window.syncWarehouseFormStates(document);
+    }
+
     // If user directly visited a modal-eligible /create or /edit URL, open it as a modal over the list
     window.handleDirectCreateOrEditUrlVisit();
 });
@@ -531,11 +539,13 @@ document.addEventListener('click', async function (e) {
             } else if (data.warehouse_type && selectEl) {
                 const wt = data.warehouse_type;
                 const opt = new Option(`${wt.name} (${wt.code})`, wt.id, true, true);
+                opt.dataset.typeName = wt.name;
                 selectEl.add(opt);
                 selectEl.value = wt.id;
                 if (typeof window.initSattvaSelects === 'function') {
                     window.initSattvaSelects(selectEl.closest('form') || document);
                 }
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
                 if (input) input.value = '';
                 if (box) box.classList.add('d-none');
             }
@@ -550,18 +560,346 @@ document.addEventListener('click', async function (e) {
     }
 });
 
+function escapeLsHtml(val) {
+    return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sanitizeLsWhCode(code) {
+    return String(code || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+function formatLsSegment(prefix, seqNum, digits, fmt) {
+    const p = prefix || '';
+    const d = Math.max(1, parseInt(digits || '2', 10));
+    const n = Math.max(1, parseInt(seqNum || '1', 10));
+    if (fmt === 'ALPHA') {
+        let num = n - 1;
+        let alpha = '';
+        do {
+            alpha = String.fromCharCode(65 + (num % 26)) + alpha;
+            num = Math.floor(num / 26) - 1;
+        } while (num >= 0);
+        return p + alpha;
+    }
+    if (fmt === 'NUMERIC') {
+        return p + String(n);
+    }
+    return p + String(n).padStart(d, '0');
+}
+
+function syncLocationStructureHeader(root) {
+    const scope = root || document;
+    const formRoot = scope.querySelector('#structureFormRoot') || (scope.id === 'structureFormRoot' ? scope : null);
+    const isEdit = formRoot?.dataset?.isEdit === '1';
+    const whCache = formRoot ? (formRoot._whInfoCache = formRoot._whInfoCache || new Map()) : new Map();
+
+    const cfgEl = scope.querySelector('#lsDisplayConfigId');
+    const whCodeEl = scope.querySelector('#lsDisplayWhCode');
+    const whNameEl = scope.querySelector('#lsDisplayWhName');
+    const verEl = scope.querySelector('#lsDisplayVersion');
+
+    if (isEdit) {
+        const whSel = scope.querySelector('#structureWarehouseSelect');
+        const whOpt = whSel && whSel.selectedIndex >= 0 ? whSel.options[whSel.selectedIndex] : null;
+        const whCode = whOpt?.dataset?.code || whCodeEl?.value || 'WH';
+        const whName = whOpt?.dataset?.name || whNameEl?.value || '';
+        if (whCodeEl && whOpt?.value) {
+            whCodeEl.value = whCode;
+            whCodeEl.title = whCode;
+        }
+        if (whNameEl && whOpt?.value) {
+            whNameEl.value = whName;
+            whNameEl.title = whName;
+        }
+        return { whCode: whCode || 'WH', whName: whName || '', extraCount: 0 };
+    }
+
+    const checked = Array.from(scope.querySelectorAll('#structureWarehousesPicker .multi-wh-input:checked, .multi-wh-picker .multi-wh-input:checked'));
+    if (checked.length === 0) {
+        if (whCodeEl) { whCodeEl.value = '-'; whCodeEl.title = '-'; }
+        if (whNameEl) { whNameEl.value = '-'; whNameEl.title = '-'; }
+        if (verEl) { verEl.value = '-'; verEl.title = '-'; }
+        if (cfgEl) { cfgEl.value = 'Auto (LSC-<WH>-V1)'; cfgEl.title = 'Auto (LSC-<WH>-V1)'; }
+        return { whCode: 'WH', whName: '', extraCount: 0 };
+    }
+
+    const selectedList = checked.map(cb => ({
+        id: String(cb.value),
+        code: cb.dataset.code || '',
+        name: cb.dataset.name || '',
+    }));
+
+    const codesStr = selectedList.map(w => w.code).filter(Boolean).join(', ') || '-';
+    const namesStr = selectedList.map(w => w.name).filter(Boolean).join(', ') || '-';
+    if (whCodeEl) { whCodeEl.value = codesStr; whCodeEl.title = codesStr; }
+    if (whNameEl) { whNameEl.value = namesStr; whNameEl.title = namesStr; }
+
+    function applyVersionDisplays() {
+        if (selectedList.length === 1) {
+            const wh = selectedList[0];
+            const info = whCache.get(wh.id);
+            const nextVer = info?.next_version ?? null;
+            const verText = nextVer ? `V${nextVer}` : 'Fetching...';
+            const cfgText = nextVer ? `LSC-${sanitizeLsWhCode(wh.code)}-V${nextVer}` : `LSC-${sanitizeLsWhCode(wh.code)}-V...`;
+            if (verEl) { verEl.value = verText; verEl.title = verText; }
+            if (cfgEl) { cfgEl.value = cfgText; cfgEl.title = cfgText; }
+        } else {
+            const verParts = [];
+            const cfgParts = [];
+            selectedList.forEach(wh => {
+                const info = whCache.get(wh.id);
+                const nextVer = info?.next_version ?? null;
+                verParts.push(nextVer ? `${wh.code}: V${nextVer}` : `${wh.code}: ...`);
+                cfgParts.push(nextVer ? `LSC-${sanitizeLsWhCode(wh.code)}-V${nextVer}` : `LSC-${sanitizeLsWhCode(wh.code)}-V...`);
+            });
+            const verStr = verParts.join(', ');
+            const cfgStr = cfgParts.join(', ');
+            if (verEl) { verEl.value = verStr; verEl.title = verStr; }
+            if (cfgEl) { cfgEl.value = cfgStr; cfgEl.title = cfgStr; }
+        }
+    }
+
+    applyVersionDisplays();
+
+    const urlTpl = formRoot?.dataset?.warehouseInfoUrlTemplate || '';
+    const missing = selectedList.filter(wh => !whCache.has(wh.id));
+    if (urlTpl && missing.length > 0 && formRoot) {
+        const reqSeq = (formRoot._whFetchSeq = (formRoot._whFetchSeq || 0) + 1);
+        Promise.all(missing.map(wh => {
+            const url = urlTpl.replace('__WH_ID__', encodeURIComponent(wh.id));
+            return fetch(url, {
+                headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+            })
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    if (data && data.id) {
+                        whCache.set(String(data.id), data);
+                    }
+                })
+                .catch(() => null);
+        })).then(() => {
+            if (formRoot._whFetchSeq !== reqSeq || !document.body.contains(formRoot)) return;
+            applyVersionDisplays();
+        });
+    }
+
+    return {
+        whCode: selectedList[0].code || 'WH',
+        whName: selectedList[0].name || '',
+        extraCount: Math.max(0, selectedList.length - 1),
+    };
+}
+
+function syncRowAllowInventoryStorage(row, canOverride, forceSyncDefault) {
+    if (!row) return;
+    const typeSel = row.querySelector('.ls-type');
+    const invSel = row.querySelector('.ls-inv-storage');
+    const fallbackInput = row.querySelector('.ls-inv-storage-fallback');
+    const lockNote = row.querySelector('.ls-inv-lock-note');
+    if (!typeSel || !invSel) return;
+
+    const isLevelsLocked = typeSel.disabled;
+    if (isLevelsLocked) {
+        invSel.disabled = true;
+        if (fallbackInput) fallbackInput.disabled = true;
+        return;
+    }
+
+    const opt = typeSel.selectedIndex >= 0 ? typeSel.options[typeSel.selectedIndex] : null;
+    const hasType = Boolean(opt && opt.value);
+    const masterAllows = !hasType || opt.dataset.allowInv === '1';
+
+    if (forceSyncDefault && hasType) {
+        invSel.value = masterAllows ? '1' : '0';
+    }
+
+    if (hasType && !masterAllows && !canOverride) {
+        invSel.value = '0';
+        invSel.disabled = true;
+        if (fallbackInput) {
+            fallbackInput.disabled = false;
+            fallbackInput.value = '0';
+        }
+        if (lockNote) lockNote.classList.remove('d-none');
+    } else {
+        invSel.disabled = false;
+        if (fallbackInput) fallbackInput.disabled = true;
+        if (lockNote) lockNote.classList.add('d-none');
+    }
+}
+
+function syncRowRequiredAndVisuals(row, isInactive, isLevelsLocked) {
+    if (!row) return;
+    row.classList.toggle('bg-light', isInactive);
+    row.classList.toggle('opacity-75', isInactive);
+    if (isLevelsLocked) return;
+
+    row.querySelectorAll('.ls-type, .ls-children, .ls-prefix, .ls-start, .ls-digits').forEach(el => {
+        if (isInactive) {
+            el.removeAttribute('required');
+        } else if (el.dataset.wasRequired === '1') {
+            el.setAttribute('required', 'required');
+        }
+    });
+}
+
+function buildLsFormTreeNodesHtml(nodes) {
+    if (!nodes || nodes.length === 0) return '';
+    return nodes.map(node => {
+        const hasKids = node.children && node.children.length > 0;
+        const invBadge = node.allowInv
+            ? '<span class="badge bg-success-subtle text-success-emphasis">Inv: Yes</span>'
+            : '<span class="badge bg-light text-muted border">Inv: No</span>';
+
+        let bodyHtml = '';
+        if (hasKids) {
+            bodyHtml += `<div class="py-1"><span class="badge bg-light text-dark border me-1">Sample #1</span><code>${escapeLsHtml(node.firstCode)}</code></div>`;
+            bodyHtml += buildLsFormTreeNodesHtml(node.children);
+            if (node.remaining > 0 || (node.secondCode && node.lastCode && node.secondCode !== node.lastCode)) {
+                bodyHtml += '<div class="text-muted py-1">';
+                if (node.secondCode) bodyHtml += `<code>${escapeLsHtml(node.secondCode)}</code> `;
+                if (node.remaining > 0) bodyHtml += `<span class="mx-1">&hellip; (${node.remaining.toLocaleString()} more under parent) &hellip;</span> `;
+                if (node.lastCode && node.lastCode !== node.firstCode && node.lastCode !== node.secondCode) {
+                    bodyHtml += `<code>${escapeLsHtml(node.lastCode)}</code>`;
+                }
+                bodyHtml += '</div>';
+            } else if (node.secondCode) {
+                bodyHtml += `<div class="py-1"><code>${escapeLsHtml(node.secondCode)}</code></div>`;
+            }
+        } else {
+            bodyHtml += '<div class="d-flex flex-wrap align-items-center gap-1 py-1">';
+            if (node.childrenCount <= 4) {
+                node.sampleCodes.forEach(code => {
+                    bodyHtml += `<code>${escapeLsHtml(code)}</code>`;
+                });
+            } else {
+                if (node.firstCode) bodyHtml += `<code>${escapeLsHtml(node.firstCode)}</code>`;
+                if (node.secondCode) bodyHtml += `<code>${escapeLsHtml(node.secondCode)}</code>`;
+                if (node.remaining > 0) bodyHtml += `<span class="text-muted mx-1">&hellip; (${node.remaining.toLocaleString()} more) &hellip;</span>`;
+                if (node.lastCode && node.lastCode !== node.firstCode) bodyHtml += `<code>${escapeLsHtml(node.lastCode)}</code>`;
+            }
+            bodyHtml += '</div>';
+        }
+
+        return `
+            <div class="ms-3 ps-2 border-start mt-2 ls-tree-node">
+                <div class="d-flex align-items-center flex-wrap gap-2 py-1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 ls-tree-toggle" aria-expanded="true" title="Expand/Collapse Level"><i class="bi bi-chevron-down"></i></button>
+                    <span class="fw-semibold text-dark">Seq ${node.activeSeq} &middot; ${escapeLsHtml(node.typeName)}</span>
+                    <span class="text-muted">(${escapeLsHtml(node.typeCode)})</span>
+                    <span class="badge bg-light text-dark border">${node.childrenCount.toLocaleString()} / parent</span>
+                    <span class="badge bg-success-subtle text-success-emphasis">Expected: ${node.levelExpected.toLocaleString()}</span>
+                    ${invBadge}
+                </div>
+                <div class="ls-tree-children ms-3 ps-2 border-start">${bodyHtml}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderLsFormTreePreview(root, whInfo, activeNodes, issues, totalExpected) {
+    const scope = root || document;
+    const badgeEl = scope.querySelector('#lsTreeValidationBadge');
+    const issuesEl = scope.querySelector('#lsTreeValidationIssues');
+    const activeCountEl = scope.querySelector('#lsTreeActiveLevels');
+    const totalEl = scope.querySelector('#lsTreeExpectedTotal');
+    const bodyEl = scope.querySelector('#lsFormTreeBody');
+
+    if (activeCountEl) activeCountEl.textContent = String(activeNodes.length);
+    if (totalEl) totalEl.textContent = totalExpected.toLocaleString();
+
+    const isValid = issues.length === 0 && activeNodes.length > 0;
+    if (badgeEl) {
+        badgeEl.className = 'badge ' + (isValid
+            ? 'bg-success-subtle text-success-emphasis'
+            : 'bg-danger-subtle text-danger-emphasis');
+        badgeEl.textContent = isValid
+            ? 'Valid Hierarchy'
+            : `${issues.length} Validation Issue(s)`;
+    }
+    if (issuesEl) {
+        if (issues.length > 0) {
+            issuesEl.innerHTML = '<ul class="mb-0 ps-3">' + issues.map(msg => `<li>${escapeLsHtml(msg)}</li>`).join('') + '</ul>';
+            issuesEl.classList.remove('d-none');
+        } else {
+            issuesEl.innerHTML = '';
+            issuesEl.classList.add('d-none');
+        }
+    }
+    if (!bodyEl) return;
+
+    if (activeNodes.length === 0) {
+        bodyEl.innerHTML = '<div class="text-muted">Configure at least one active hierarchy level above to preview the dynamic warehouse storage tree.</div>';
+        return;
+    }
+
+    const byParent = {};
+    activeNodes.forEach(node => {
+        const key = node.parentId || '0';
+        if (!byParent[key]) byParent[key] = [];
+        byParent[key].push(node);
+    });
+    const assignedIds = new Set();
+    function attachChildren(parentKey) {
+        const list = byParent[parentKey] || [];
+        return list.map(item => {
+            assignedIds.add(item.typeId);
+            return Object.assign({}, item, { children: attachChildren(item.typeId) });
+        });
+    }
+    const rootTreeNodes = attachChildren('0');
+    // Append any disconnected nodes (due to out-of-order parent while editing) at root level so preview still shows them
+    activeNodes.forEach(node => {
+        if (!assignedIds.has(node.typeId)) {
+            rootTreeNodes.push(Object.assign({}, node, { children: [] }));
+        }
+    });
+
+    const whLabel = whInfo.whName ? `${whInfo.whCode} – ${whInfo.whName}` : whInfo.whCode;
+    const multiBadge = whInfo.extraCount > 0
+        ? `<span class="badge bg-info-subtle text-info-emphasis">+${whInfo.extraCount} more warehouse(s)</span>`
+        : '';
+
+    bodyEl.innerHTML = `
+        <div class="ls-tree-node">
+            <div class="d-flex align-items-center flex-wrap gap-2 py-1">
+                <button type="button" class="btn btn-sm btn-outline-success py-0 px-1 ls-tree-toggle" aria-expanded="true" title="Expand/Collapse Warehouse"><i class="bi bi-chevron-down"></i></button>
+                <span class="fw-bold text-dark">Warehouse: ${escapeLsHtml(whLabel)}</span>
+                ${multiBadge}
+                <span class="badge bg-light text-dark border">${activeNodes.length} Active Level(s)</span>
+                <span class="badge bg-success text-white">Expected Total: ${totalExpected.toLocaleString()}</span>
+            </div>
+            <div class="ls-tree-children">${buildLsFormTreeNodesHtml(rootTreeNodes)}</div>
+        </div>
+    `;
+}
+
 window.recalcLocationStructure = function (container) {
     const root = container || document;
     const tbody = root.querySelector('#structureLevelsBody');
+    const whInfo = syncLocationStructureHeader(root);
     if (!tbody) return;
-    const whSel = root.querySelector('#structureWarehouseSelect');
-    const whOpt = whSel ? whSel.options[whSel.selectedIndex] : null;
-    const whCode = whOpt?.dataset?.code || 'WH';
+
+    const formRoot = root.querySelector('#structureFormRoot') || (root.id === 'structureFormRoot' ? root : null);
+    const canOverride = formRoot?.dataset?.canOverrideInv === '1';
+    const whCode = whInfo.whCode || 'WH';
 
     const rows = Array.from(tbody.querySelectorAll('tr.structure-level-row'));
     const countByType = {};
     const sampleByType = {};
+    const seenTypes = new Set();
+    const canHaveChildrenMap = {};
+    const prefixScopeSet = new Set();
+    const activeNodes = [];
+    const issues = [];
     let totalExpected = 0;
+    let activeSeq = 0;
 
     rows.forEach((tr, index) => {
         const seqInput = tr.querySelector('.ls-seq');
@@ -575,50 +913,214 @@ window.recalcLocationStructure = function (container) {
         const digitsInput = tr.querySelector('.ls-digits');
         const fmtSel = tr.querySelector('.ls-format');
         const sepInput = tr.querySelector('.ls-sep');
+        const invSel = tr.querySelector('.ls-inv-storage');
+        const statusSel = tr.querySelector('.ls-status');
         const expectedBadge = tr.querySelector('.ls-expected-badge');
         const sampleBadge = tr.querySelector('.ls-sample-code');
 
+        const isLevelsLocked = Boolean(typeSel && typeSel.disabled);
+        const rowStatus = statusSel?.value === 'Inactive' ? 'Inactive' : 'Active';
+        const isInactive = rowStatus === 'Inactive';
+
+        syncRowRequiredAndVisuals(tr, isInactive, isLevelsLocked);
+        syncRowAllowInventoryStorage(tr, canOverride, false);
+
+        if (isInactive) {
+            if (expectedBadge) {
+                expectedBadge.textContent = '0';
+                expectedBadge.className = 'badge bg-secondary-subtle text-secondary-emphasis ls-expected-badge';
+            }
+            if (sampleBadge) sampleBadge.textContent = 'Inactive';
+            return;
+        }
+
+        activeSeq++;
         const typeId = typeSel?.value || '';
+        const typeOpt = typeSel && typeSel.selectedIndex >= 0 ? typeSel.options[typeSel.selectedIndex] : null;
+        const typeName = typeOpt?.dataset?.typeName || (typeOpt?.text || 'Select Type');
+        const typeCode = typeOpt?.dataset?.typeCode || '-';
+        const canHaveChildren = !typeOpt || typeOpt.dataset.canHaveChildren !== '0';
+        const allowMulti = !typeOpt || typeOpt.dataset.allowMulti !== '0';
         const parentId = parentSel?.value || '';
         const children = Math.max(0, parseInt(childrenInput?.value || '0', 10));
+        const start = parseInt(startInput?.value || '1', 10);
+        const digits = parseInt(digitsInput?.value || '2', 10);
+        const prefix = (prefixInput?.value || '').trim();
+        const sep = sepInput?.value ?? '-';
+        const fmt = fmtSel?.value || 'NUMERIC_PADDED';
+
+        if (!typeId) {
+            issues.push(`Row ${index + 1}: Location Type is required.`);
+        } else {
+            if (seenTypes.has(typeId)) {
+                issues.push(`Level ${activeSeq} (${typeName}): Duplicate Location Type in hierarchy.`);
+            }
+            if (activeSeq === 1 && parentId) {
+                issues.push(`Level 1 (${typeName}): Must have Warehouse (Root) as parent.`);
+            } else if (parentId) {
+                if (parentId === typeId) {
+                    issues.push(`Level ${activeSeq} (${typeName}): Cannot be its own parent.`);
+                } else if (!seenTypes.has(parentId)) {
+                    issues.push(`Level ${activeSeq} (${typeName}): Parent must appear as an earlier Active level.`);
+                } else if (canHaveChildrenMap[parentId] === false) {
+                    issues.push(`Level ${activeSeq} (${typeName}): Selected parent type cannot have child locations.`);
+                }
+            }
+            if (children < 1) {
+                issues.push(`Level ${activeSeq} (${typeName}): Number of Children must be >= 1.`);
+            } else if (!allowMulti && children > 1) {
+                issues.push(`Level ${activeSeq} (${typeName}): Only 1 child per parent allowed for this type.`);
+            }
+            if (isNaN(start) || start < 1 || isNaN(digits) || digits < 1 || digits > 6) {
+                issues.push(`Level ${activeSeq} (${typeName}): Starting number >= 1 and digits between 1 and 6 required.`);
+            }
+            if (!prefix) {
+                issues.push(`Level ${activeSeq} (${typeName}): Location Code Prefix is required.`);
+            } else {
+                const scopeKey = `${parentId || '0'}:${prefix.toUpperCase()}`;
+                if (prefixScopeSet.has(scopeKey)) {
+                    issues.push(`Level ${activeSeq} (${typeName}): Duplicate prefix '${prefix}' under same parent.`);
+                }
+                prefixScopeSet.add(scopeKey);
+            }
+            seenTypes.add(typeId);
+            canHaveChildrenMap[typeId] = canHaveChildren;
+        }
 
         const parentCount = parentId ? (countByType[parentId] || 1) : 1;
         const levelExpected = typeId && children > 0 ? parentCount * children : 0;
         if (typeId) countByType[typeId] = levelExpected;
         totalExpected += levelExpected;
 
-        if (expectedBadge) expectedBadge.textContent = levelExpected.toLocaleString();
+        if (expectedBadge) {
+            expectedBadge.textContent = levelExpected.toLocaleString();
+            expectedBadge.className = 'badge bg-success-subtle text-success-emphasis ls-expected-badge';
+        }
 
-        const start = Math.max(1, parseInt(startInput?.value || '1', 10));
-        const digits = Math.max(1, parseInt(digitsInput?.value || '2', 10));
-        const prefix = (prefixInput?.value || '').trim();
-        const sep = sepInput?.value ?? '-';
-        const fmt = fmtSel?.value || 'NUMERIC_PADDED';
-
-        let seg = prefix + String(start).padStart(digits, '0');
-        if (fmt === 'NUMERIC') seg = prefix + String(start);
-        else if (fmt === 'ALPHA') seg = prefix + String.fromCharCode(65 + ((start - 1) % 26));
-
+        const safeStart = Math.max(1, isNaN(start) ? 1 : start);
+        const safeDigits = Math.max(1, Math.min(6, isNaN(digits) ? 2 : digits));
         const parentSample = parentId ? (sampleByType[parentId] || whCode) : whCode;
-        const sampleCode = typeId ? `${parentSample}${sep}${seg}` : '-';
-        if (typeId) sampleByType[typeId] = sampleCode;
-        if (sampleBadge) sampleBadge.textContent = sampleCode;
+        const firstCode = typeId ? `${parentSample}${sep}${formatLsSegment(prefix, safeStart, safeDigits, fmt)}` : '-';
+        const secondCode = typeId && children >= 2 ? `${parentSample}${sep}${formatLsSegment(prefix, safeStart + 1, safeDigits, fmt)}` : null;
+        const lastCode = typeId && children >= 1 ? `${parentSample}${sep}${formatLsSegment(prefix, safeStart + children - 1, safeDigits, fmt)}` : null;
+
+        if (typeId) sampleByType[typeId] = firstCode;
+        if (sampleBadge) sampleBadge.textContent = firstCode;
+
+        if (typeId) {
+            const sampleCodes = [];
+            if (children > 0 && children <= 4) {
+                for (let k = 0; k < children; k++) {
+                    sampleCodes.push(`${parentSample}${sep}${formatLsSegment(prefix, safeStart + k, safeDigits, fmt)}`);
+                }
+            }
+            activeNodes.push({
+                activeSeq,
+                typeId,
+                parentId,
+                typeName,
+                typeCode,
+                childrenCount: children,
+                levelExpected,
+                allowInv: invSel ? invSel.value === '1' : false,
+                firstCode,
+                secondCode,
+                lastCode,
+                sampleCodes,
+                remaining: children <= 4 ? 0 : Math.max(0, children - 3),
+            });
+        }
     });
+
+    if (activeSeq === 0) {
+        issues.unshift('At least one Active hierarchy level is required.');
+    }
 
     const totalEl = root.querySelector('#structureTotalExpected');
     const warnEl = root.querySelector('#structureLargeScaleWarning');
     if (totalEl) totalEl.textContent = totalExpected.toLocaleString();
     if (warnEl) warnEl.classList.toggle('d-none', totalExpected <= 10000);
+
+    renderLsFormTreePreview(root, whInfo, activeNodes, issues, totalExpected);
 };
 
+document.addEventListener('DOMContentLoaded', function () {
+    if (document.getElementById('structureLevelsBody') || document.getElementById('structureFormRoot')) {
+        window.recalcLocationStructure(document);
+    }
+});
+
 document.addEventListener('click', function (e) {
+    const treeToggleBtn = e.target.closest('.ls-tree-toggle');
+    if (treeToggleBtn) {
+        const node = treeToggleBtn.closest('.ls-tree-node');
+        const kids = node ? node.querySelector(':scope > .ls-tree-children') : null;
+        if (kids) {
+            const isHidden = kids.classList.toggle('d-none');
+            treeToggleBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            const icon = treeToggleBtn.querySelector('i');
+            if (icon) icon.className = isHidden ? 'bi bi-chevron-right' : 'bi bi-chevron-down';
+        }
+        return;
+    }
+
+    const panelToggleBtn = e.target.closest('.ls-tree-panel-toggle');
+    if (panelToggleBtn) {
+        const targetSel = panelToggleBtn.dataset.target;
+        const panel = targetSel ? document.querySelector(targetSel) : null;
+        if (panel) {
+            const isHidden = panel.classList.toggle('d-none');
+            panelToggleBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            const icon = panelToggleBtn.querySelector('i');
+            if (icon) icon.className = isHidden ? 'bi bi-chevron-right' : 'bi bi-chevron-down';
+        }
+        return;
+    }
+
+    const expandAllBtn = e.target.closest('.ls-tree-expand-all');
+    if (expandAllBtn) {
+        const container = expandAllBtn.dataset.treeContainer
+            ? document.querySelector(expandAllBtn.dataset.treeContainer)
+            : expandAllBtn.closest('.card');
+        if (container) {
+            container.querySelectorAll('.ls-tree-children').forEach(el => el.classList.remove('d-none'));
+            container.querySelectorAll('.ls-tree-toggle').forEach(btn => {
+                btn.setAttribute('aria-expanded', 'true');
+                const icon = btn.querySelector('i');
+                if (icon) icon.className = 'bi bi-chevron-down';
+            });
+        }
+        return;
+    }
+
+    const collapseAllBtn = e.target.closest('.ls-tree-collapse-all');
+    if (collapseAllBtn) {
+        const container = collapseAllBtn.dataset.treeContainer
+            ? document.querySelector(collapseAllBtn.dataset.treeContainer)
+            : collapseAllBtn.closest('.card');
+        if (container) {
+            container.querySelectorAll('.ls-tree-children').forEach(el => el.classList.add('d-none'));
+            container.querySelectorAll('.ls-tree-toggle').forEach(btn => {
+                btn.setAttribute('aria-expanded', 'false');
+                const icon = btn.querySelector('i');
+                if (icon) icon.className = 'bi bi-chevron-right';
+            });
+        }
+        return;
+    }
+
     const addRowBtn = e.target.closest('#addStructureLevelBtn');
     if (addRowBtn) {
         const form = addRowBtn.closest('form') || document;
         const tbody = form.querySelector('#structureLevelsBody');
         const tpl = form.querySelector('#structureLevelRowTemplate');
         if (!tbody || !tpl) return;
-        const nextIdx = tbody.querySelectorAll('tr.structure-level-row').length;
+        let maxIdx = -1;
+        tbody.querySelectorAll('[name^="levels["]').forEach(inp => {
+            const m = inp.name.match(/^levels\[(\d+)\]/);
+            if (m) maxIdx = Math.max(maxIdx, parseInt(m[1], 10));
+        });
+        const nextIdx = maxIdx + 1;
         const html = tpl.innerHTML.replace(/__IDX__/g, String(nextIdx));
         const temp = document.createElement('tbody');
         temp.innerHTML = html.trim();
@@ -649,27 +1151,33 @@ document.addEventListener('change', function (e) {
     if (!target) return;
     if (target.classList.contains('ls-type')) {
         const row = target.closest('tr.structure-level-row');
+        const form = target.closest('form') || document;
+        const formRoot = form.querySelector('#structureFormRoot') || document.getElementById('structureFormRoot');
+        const canOverride = formRoot?.dataset?.canOverrideInv === '1';
         const opt = target.options[target.selectedIndex];
         if (row && opt && opt.value) {
             const prefixInput = row.querySelector('.ls-prefix');
             const digitsInput = row.querySelector('.ls-digits');
             const fmtSel = row.querySelector('.ls-format');
             const sepInput = row.querySelector('.ls-sep');
-            const invSel = row.querySelector('.ls-inv-storage');
-            if (prefixInput && !prefixInput.value) prefixInput.value = opt.dataset.prefix || '';
+            const prevDefault = prefixInput?.dataset?.lastDefaultPrefix || '';
+            if (prefixInput && (!prefixInput.value || prefixInput.value === prevDefault)) {
+                prefixInput.value = opt.dataset.prefix || '';
+                prefixInput.dataset.lastDefaultPrefix = opt.dataset.prefix || '';
+            }
             if (digitsInput && opt.dataset.digits) digitsInput.value = opt.dataset.digits;
             if (fmtSel && opt.dataset.format) {
                 fmtSel.value = opt.dataset.format;
                 if (typeof window.initSattvaSelects === 'function') window.initSattvaSelects(row);
             }
             if (sepInput && opt.dataset.separator !== undefined) sepInput.value = opt.dataset.separator;
-            if (invSel && opt.dataset.allowInv !== undefined) {
-                invSel.value = opt.dataset.allowInv;
-                if (typeof window.initSattvaSelects === 'function') window.initSattvaSelects(row);
-            }
+            syncRowAllowInventoryStorage(row, canOverride, true);
+            if (typeof window.initSattvaSelects === 'function') window.initSattvaSelects(row);
+        } else if (row) {
+            syncRowAllowInventoryStorage(row, canOverride, false);
         }
     }
-    if (target.closest('#structureLevelsBody') || target.id === 'structureWarehouseSelect') {
+    if (target.closest('#structureLevelsBody') || target.id === 'structureWarehouseSelect' || target.closest('#structureWarehousesPicker')) {
         window.recalcLocationStructure(target.closest('form') || document);
     }
 });
@@ -701,7 +1209,8 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/masters/materials') ||
         path.startsWith('/masters/warehouses') ||
         path.startsWith('/masters/location-structures') ||
-        path.startsWith('/masters/bulk-locations')
+        path.startsWith('/masters/bulk-locations') ||
+        path.startsWith('/inventory/transfers')
     ) {
         return ['modal-xl', 'sattva-modal-xl'];
     }
@@ -710,7 +1219,6 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/recipe') ||
         path.startsWith('/inventory/stock') ||
         path.startsWith('/inventory/adjustments') ||
-        path.startsWith('/inventory/transfers') ||
         path.startsWith('/inventory/recovery') ||
         path.startsWith('/inventory/waste') ||
         path.startsWith('/masters/material-categories') ||
@@ -832,6 +1340,19 @@ window.renderFormValidationErrors = function (form, errors, generalMessage) {
                 || form.querySelector(`[name^="${fieldKey}["]:not([type="hidden"])`);
 
             if (field) {
+                const whPicker = field.closest('.multi-wh-picker');
+                if (whPicker) {
+                    const whToggle = whPicker.querySelector('.multi-wh-toggle');
+                    if (whToggle) {
+                        whToggle.classList.add('is-invalid');
+                        const errDiv = document.createElement('div');
+                        errDiv.className = 'invalid-feedback d-block modal-field-error';
+                        errDiv.textContent = firstMsg;
+                        whPicker.parentElement.appendChild(errDiv);
+                        return;
+                    }
+                }
+
                 const pickerToggle = field.closest('.supplier-products-picker')?.querySelector('.supplier-products-toggle');
                 if (pickerToggle) {
                     pickerToggle.classList.add('is-invalid');
@@ -914,6 +1435,9 @@ window.refreshCurrentListView = async function (fallbackRedirectUrl) {
                     window.history.pushState({}, doc.title || document.title, targetUrl);
                 }
                 window.upgradeInlineModals(currentMain);
+                if (typeof window.initMultiWarehousePickers === 'function') {
+                    window.initMultiWarehousePickers(currentMain);
+                }
                 return;
             }
         }
@@ -1120,6 +1644,12 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
     }
 
     window.clearAntiAutofillFields(bodyEl);
+    if (typeof window.initMultiWarehousePickers === 'function') {
+        window.initMultiWarehousePickers(bodyEl);
+    }
+    if (typeof window.syncWarehouseFormStates === 'function') {
+        window.syncWarehouseFormStates(bodyEl);
+    }
     if (typeof window.recalcLocationStructure === 'function') {
         window.recalcLocationStructure(form);
     }
@@ -1984,7 +2514,12 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         if (!liveForm || !docForm) return;
         Array.from(liveForm.elements).forEach(function (el) {
             if (!el.name || el.type === 'hidden') return;
-            const match = docForm.querySelector('[name="' + CSS.escape(el.name) + '"]');
+            let match = null;
+            if ((el.type === 'checkbox' || el.type === 'radio') && el.name.endsWith('[]')) {
+                match = docForm.querySelector('[name="' + CSS.escape(el.name) + '"][value="' + CSS.escape(el.value) + '"]');
+            } else {
+                match = docForm.querySelector('[name="' + CSS.escape(el.name) + '"]');
+            }
             if (!match) return;
             if (el.tagName === 'SELECT') {
                 el.selectedIndex = match.selectedIndex >= 0 ? match.selectedIndex : 0;
@@ -1995,6 +2530,9 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
                 el.value = match.value;
             }
         });
+        if (typeof window.initMultiWarehousePickers === 'function') {
+            window.initMultiWarehousePickers(liveForm);
+        }
     }
 
     function syncTabContent(oldTabContent, newTabContent) {
@@ -2092,6 +2630,9 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
 
         if (typeof window.initUomPrecisionInputs === 'function') {
             window.initUomPrecisionInputs(liveForm.closest('.container-fluid, .container, .main-content') || document);
+        }
+        if (typeof window.initMultiWarehousePickers === 'function') {
+            window.initMultiWarehousePickers(liveForm);
         }
     }
 
@@ -2207,6 +2748,545 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
                 e.preventDefault();
                 runLiveFilter(filterForm, pageLink.href, false);
             }
+        }
+    });
+})();
+
+// ============================================================================
+// WAREHOUSE MASTER FORM: DYNAMIC CODE PREFIX & CONDITIONAL CHANGE REASON
+// ============================================================================
+(function () {
+    let whCodeFetchSeq = 0;
+
+    window.syncWarehouseFormStates = function (root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('[data-wh-edit-watch="1"]').forEach(function (watchRoot) {
+            const form = watchRoot.closest('form') || watchRoot;
+            const reasonWrap = form.querySelector('#whChangeReasonWrap');
+            if (!reasonWrap) return;
+
+            const reasonInput = form.querySelector('#whChangeReasonInput');
+            const origCode = (watchRoot.dataset.origCode || '').trim();
+            const origTracking = watchRoot.dataset.origTracking || '0';
+            const origDefault = watchRoot.dataset.origDefault || '0';
+            const origStatus = watchRoot.dataset.origStatus || 'Active';
+
+            const codeInput = form.querySelector('[name="code"]');
+            const curCode = codeInput ? codeInput.value.trim() : origCode;
+
+            const trackSel = form.querySelector('select[name="detailed_location_tracking"]')
+                || form.querySelector('input[name="detailed_location_tracking"]');
+            const curTracking = trackSel ? trackSel.value : origTracking;
+
+            const defSel = form.querySelector('[name="is_default"]');
+            const curDefault = defSel ? defSel.value : origDefault;
+
+            const statusCb = form.querySelector('input[type="checkbox"][name="status"]');
+            const statusSel = form.querySelector('select[name="status"]');
+            const curStatus = statusCb
+                ? (statusCb.checked ? 'Active' : 'Inactive')
+                : (statusSel ? statusSel.value : origStatus);
+
+            const hasTrackedChange = curCode !== origCode
+                || curTracking !== origTracking
+                || curDefault !== origDefault
+                || curStatus !== origStatus;
+            const hasReasonErrorOrValue = Boolean(
+                reasonInput && (reasonInput.classList.contains('is-invalid') || reasonInput.value.trim() !== '')
+            );
+
+            reasonWrap.classList.toggle('d-none', !(hasTrackedChange || hasReasonErrorOrValue));
+        });
+    };
+
+    document.addEventListener('input', function (e) {
+        const el = e.target;
+        if (!el) return;
+
+        if (el.id === 'whCodeInput') {
+            const cur = el.value.trim();
+            const suggested = (el.dataset.suggestedCode || '').trim();
+            el.dataset.userEdited = (cur !== '' && cur !== suggested) ? '1' : '0';
+        }
+
+        if (el.closest('[data-wh-edit-watch="1"]')) {
+            window.syncWarehouseFormStates(el.closest('form') || document);
+        }
+    });
+
+    document.addEventListener('change', async function (e) {
+        const el = e.target;
+        if (!el) return;
+
+        if (el.closest('[data-wh-edit-watch="1"]')) {
+            window.syncWarehouseFormStates(el.closest('form') || document);
+        }
+
+        if (el.id === 'whTypeSelect') {
+            const form = el.closest('form') || document;
+            const codeInput = form.querySelector('#whCodeInput');
+            if (!codeInput || codeInput.readOnly || codeInput.dataset.autoCode !== '1') return;
+            if (codeInput.dataset.userEdited === '1') return;
+
+            const opt = el.options[el.selectedIndex];
+            const selectedVal = el.value;
+            const typeName = opt?.dataset?.typeName || '';
+            const prefix = opt?.dataset?.prefix || '';
+
+            if (prefix && /^WH-[A-Z0-9]+-(\d+)$/i.test(codeInput.value.trim())) {
+                const match = codeInput.value.trim().match(/^WH-[A-Z0-9]+-(\d+)$/i);
+                if (match) {
+                    const quickCode = prefix + match[1];
+                    codeInput.value = quickCode;
+                    codeInput.dataset.suggestedCode = quickCode;
+                }
+            }
+
+            const nextCodeUrl = codeInput.dataset.nextCodeUrl;
+            if (!nextCodeUrl) return;
+
+            const reqSeq = ++whCodeFetchSeq;
+            const qs = new URLSearchParams();
+            if (selectedVal) qs.set('warehouse_type_id', selectedVal);
+            if (typeName) qs.set('type', typeName);
+
+            try {
+                const res = await fetch(`${nextCodeUrl}?${qs.toString()}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (reqSeq !== whCodeFetchSeq) return;
+                if (codeInput.dataset.userEdited === '1') return;
+                if (el.value !== selectedVal) return;
+                if (data && data.code) {
+                    codeInput.value = data.code;
+                    codeInput.dataset.suggestedCode = data.code;
+                }
+            } catch (err) {
+                // Keep quick prefix preview on network error
+            }
+        }
+    });
+})();
+
+// ============================================================================
+// REUSABLE MULTI-WAREHOUSE CHECKBOX DROPDOWN ENGINE
+// Supports both #sattvaDynamicFormModal (FocusTrap-safe) and list filter bars
+// ============================================================================
+(function () {
+    let activePicker = null;
+    let activeMenu = null;
+
+    function getPickerInputs(picker) {
+        return picker ? Array.from(picker.querySelectorAll('.multi-wh-input')) : [];
+    }
+
+    function syncPickerDisplay(picker) {
+        if (!picker) return;
+        const summaryEl = picker.querySelector('.multi-wh-summary');
+        const chipsWrap = picker.querySelector('.multi-wh-chips');
+        const inputs = getPickerInputs(picker);
+        const checked = inputs.filter(cb => cb.checked);
+        const placeholder = picker.dataset.placeholder || 'Select Warehouses';
+        const showChips = picker.dataset.showChips !== '0';
+        const isDisabled = picker.dataset.disabled === '1';
+
+        if (summaryEl) {
+            if (checked.length === 0) {
+                summaryEl.textContent = placeholder;
+                summaryEl.classList.add('text-muted');
+            } else if (checked.length === 1) {
+                summaryEl.textContent = checked[0].dataset.label || '1 warehouse selected';
+                summaryEl.classList.remove('text-muted');
+            } else {
+                summaryEl.textContent = `${checked.length} warehouses selected`;
+                summaryEl.classList.remove('text-muted');
+            }
+        }
+
+        if (chipsWrap) {
+            chipsWrap.innerHTML = '';
+            if (showChips && checked.length > 0) {
+                chipsWrap.classList.remove('d-none');
+                checked.forEach(function (cb) {
+                    const chip = document.createElement('span');
+                    chip.className = 'badge bg-success-subtle text-success-emphasis border border-success-subtle d-inline-flex align-items-center gap-1 multi-wh-chip';
+                    chip.dataset.value = cb.value;
+
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'text-truncate';
+                    labelSpan.style.maxWidth = '170px';
+                    labelSpan.textContent = cb.dataset.label || cb.value;
+                    chip.appendChild(labelSpan);
+
+                    if (!isDisabled) {
+                        const remBtn = document.createElement('button');
+                        remBtn.type = 'button';
+                        remBtn.className = 'btn-close multi-wh-chip-remove';
+                        remBtn.dataset.value = cb.value;
+                        remBtn.style.fontSize = '0.5rem';
+                        remBtn.setAttribute('aria-label', 'Remove ' + (cb.dataset.label || cb.value));
+                        chip.appendChild(remBtn);
+                    }
+
+                    chipsWrap.appendChild(chip);
+                });
+            } else {
+                chipsWrap.classList.add('d-none');
+            }
+        }
+
+        if (activePicker === picker && activeMenu) {
+            const countEl = activeMenu.querySelector('.multi-wh-menu-count');
+            if (countEl) {
+                countEl.textContent = `${checked.length} of ${inputs.length} selected`;
+            }
+            const checkedSet = new Set(checked.map(cb => cb.value));
+            activeMenu.querySelectorAll('.multi-wh-option-cb').forEach(function (optCb) {
+                optCb.checked = checkedSet.has(optCb.value);
+            });
+        }
+    }
+
+    function closeMultiWhMenu(restoreFocus = false) {
+        const prevToggle = activePicker ? activePicker.querySelector('.multi-wh-toggle') : null;
+        if (prevToggle) {
+            prevToggle.classList.remove('sattva-select-open');
+            prevToggle.setAttribute('aria-expanded', 'false');
+        }
+        if (activeMenu) {
+            activeMenu.remove();
+            activeMenu = null;
+        }
+        activePicker = null;
+        if (restoreFocus && prevToggle && document.body.contains(prevToggle)) {
+            prevToggle.focus({ preventScroll: true });
+        }
+    }
+
+    function positionMultiWhMenu() {
+        if (!activePicker || !activeMenu) return;
+        const toggleBtn = activePicker.querySelector('.multi-wh-toggle');
+        if (!toggleBtn || !document.body.contains(toggleBtn)) {
+            closeMultiWhMenu();
+            return;
+        }
+
+        const rect = toggleBtn.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) {
+            closeMultiWhMenu();
+            return;
+        }
+
+        const modalContent = toggleBtn.closest('.modal-content');
+        const containerRect = modalContent
+            ? modalContent.getBoundingClientRect()
+            : { left: 8, right: window.innerWidth - 8, top: 8, bottom: window.innerHeight - 8 };
+        const containerWidth = modalContent
+            ? (containerRect.right - containerRect.left)
+            : window.innerWidth;
+
+        const minWidth = Math.max(Math.round(rect.width), 260);
+        const maxWidth = Math.min(460, Math.max(minWidth, Math.floor(containerWidth - 24)));
+        activeMenu.style.minWidth = minWidth + 'px';
+        activeMenu.style.maxWidth = maxWidth + 'px';
+        activeMenu.style.width = Math.max(minWidth, Math.min(maxWidth, Math.round(rect.width))) + 'px';
+
+        const menuRect = activeMenu.getBoundingClientRect();
+        const menuWidth = Math.ceil(menuRect.width || minWidth);
+        const minLeft = Math.round((modalContent ? containerRect.left : 0) + 12);
+        const maxLeft = Math.round((modalContent ? containerRect.right : window.innerWidth) - menuWidth - 12);
+        const leftPos = Math.max(minLeft, Math.min(Math.round(rect.left), Math.max(minLeft, maxLeft)));
+        activeMenu.style.left = leftPos + 'px';
+
+        const spaceBelow = Math.floor(containerRect.bottom - rect.bottom - 10);
+        const spaceAbove = Math.floor(rect.top - containerRect.top - 10);
+        const optionsList = activeMenu.querySelector('.multi-wh-options-list');
+
+        if (spaceBelow < 180 && spaceAbove > spaceBelow) {
+            if (optionsList) {
+                optionsList.style.maxHeight = Math.max(110, Math.min(220, spaceAbove - 92)) + 'px';
+            }
+            const updatedHeight = Math.ceil(activeMenu.getBoundingClientRect().height);
+            activeMenu.style.top = Math.max(8, Math.round(rect.top - updatedHeight - 4)) + 'px';
+        } else {
+            if (optionsList) {
+                optionsList.style.maxHeight = Math.max(110, Math.min(240, spaceBelow - 92)) + 'px';
+            }
+            activeMenu.style.top = Math.round(rect.bottom + 4) + 'px';
+        }
+    }
+
+    function openMultiWhMenu(picker) {
+        if (!picker || picker.dataset.disabled === '1') return;
+        const toggleBtn = picker.querySelector('.multi-wh-toggle');
+        if (!toggleBtn || toggleBtn.disabled) return;
+
+        // If inside a scrollable modal body and too close to bottom edge, scroll slightly for comfortable view
+        const modalBody = picker.closest('.modal-body');
+        if (modalBody && modalBody.scrollHeight > modalBody.clientHeight) {
+            const pRect = toggleBtn.getBoundingClientRect();
+            const bRect = modalBody.getBoundingClientRect();
+            const spaceBelow = bRect.bottom - pRect.bottom;
+            if (spaceBelow < 180) {
+                modalBody.scrollTop += (180 - spaceBelow);
+            }
+        }
+
+        closeMultiWhMenu();
+        activePicker = picker;
+        toggleBtn.classList.add('sattva-select-open');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+
+        const inputs = getPickerInputs(picker);
+        const menu = document.createElement('div');
+        menu.className = 'multi-wh-menu';
+        menu.setAttribute('role', 'dialog');
+
+        menu.addEventListener('focusin', function (e) {
+            e.stopPropagation();
+        });
+        menu.addEventListener('mousedown', function (e) {
+            e.stopPropagation();
+        });
+
+        const header = document.createElement('div');
+        header.className = 'multi-wh-menu-header';
+
+        const searchInput = document.createElement('input');
+        searchInput.type = 'text';
+        searchInput.className = 'form-control form-control-sm multi-wh-search';
+        searchInput.placeholder = 'Search warehouses...';
+        searchInput.autocomplete = 'off';
+        searchInput.dataset.noLiveFilter = '1';
+        header.appendChild(searchInput);
+
+        const actionsBar = document.createElement('div');
+        actionsBar.className = 'multi-wh-menu-actions';
+
+        const btnGroup = document.createElement('div');
+        btnGroup.className = 'd-flex align-items-center gap-2';
+
+        const selectAllBtn = document.createElement('button');
+        selectAllBtn.type = 'button';
+        selectAllBtn.className = 'btn btn-link btn-sm p-0 text-success text-decoration-none fw-semibold multi-wh-select-all';
+        selectAllBtn.textContent = 'Select All';
+
+        const sep = document.createElement('span');
+        sep.className = 'text-muted';
+        sep.textContent = '|';
+
+        const clearAllBtn = document.createElement('button');
+        clearAllBtn.type = 'button';
+        clearAllBtn.className = 'btn btn-link btn-sm p-0 text-secondary text-decoration-none multi-wh-clear-all';
+        clearAllBtn.textContent = 'Clear';
+
+        btnGroup.appendChild(selectAllBtn);
+        btnGroup.appendChild(sep);
+        btnGroup.appendChild(clearAllBtn);
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'text-muted multi-wh-menu-count';
+        const checkedCount = inputs.filter(cb => cb.checked).length;
+        countSpan.textContent = `${checkedCount} of ${inputs.length} selected`;
+
+        actionsBar.appendChild(btnGroup);
+        actionsBar.appendChild(countSpan);
+        header.appendChild(actionsBar);
+        menu.appendChild(header);
+
+        const optionsList = document.createElement('div');
+        optionsList.className = 'multi-wh-options-list';
+
+        const optionRows = [];
+        const uidBase = picker.id || ('wh_' + Math.floor(Math.random() * 100000));
+
+        inputs.forEach(function (realCb, idx) {
+            const rowLabel = document.createElement('label');
+            const cbId = `${uidBase}_opt_${idx}`;
+            rowLabel.className = 'multi-wh-option';
+            rowLabel.setAttribute('for', cbId);
+            rowLabel.dataset.search = realCb.dataset.search || (realCb.dataset.label || '').toLowerCase();
+
+            const optCb = document.createElement('input');
+            optCb.type = 'checkbox';
+            optCb.className = 'form-check-input multi-wh-option-cb';
+            optCb.id = cbId;
+            optCb.value = realCb.value;
+            optCb.checked = realCb.checked;
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'multi-wh-option-label';
+            textSpan.textContent = realCb.dataset.label || realCb.value;
+
+            optCb.addEventListener('change', function () {
+                realCb.checked = optCb.checked;
+                syncPickerDisplay(picker);
+                positionMultiWhMenu();
+                realCb.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+
+            rowLabel.appendChild(optCb);
+            rowLabel.appendChild(textSpan);
+            optionsList.appendChild(rowLabel);
+            optionRows.push({ row: rowLabel, optCb: optCb, realCb: realCb });
+        });
+
+        const emptyEl = document.createElement('div');
+        emptyEl.className = 'multi-wh-empty text-muted small text-center py-2 ' + (inputs.length === 0 ? '' : 'd-none');
+        emptyEl.textContent = inputs.length === 0 ? 'No warehouses available' : 'No matching warehouses';
+
+        menu.appendChild(optionsList);
+        menu.appendChild(emptyEl);
+
+        searchInput.addEventListener('input', function () {
+            const q = searchInput.value.trim().toLowerCase();
+            let visible = 0;
+            optionRows.forEach(function (item) {
+                const matches = !q || item.row.dataset.search.includes(q);
+                item.row.classList.toggle('d-none', !matches);
+                if (matches) visible++;
+            });
+            emptyEl.classList.toggle('d-none', visible > 0);
+        });
+
+        searchInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeMultiWhMenu(true);
+            }
+        });
+
+        selectAllBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            let firstChanged = null;
+            optionRows.forEach(function (item) {
+                if (!item.row.classList.contains('d-none') && !item.realCb.checked) {
+                    item.realCb.checked = true;
+                    item.optCb.checked = true;
+                    if (!firstChanged) firstChanged = item.realCb;
+                }
+            });
+            syncPickerDisplay(picker);
+            positionMultiWhMenu();
+            if (firstChanged) {
+                firstChanged.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+
+        clearAllBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            let firstChanged = null;
+            optionRows.forEach(function (item) {
+                if (item.realCb.checked) {
+                    item.realCb.checked = false;
+                    item.optCb.checked = false;
+                    if (!firstChanged) firstChanged = item.realCb;
+                }
+            });
+            syncPickerDisplay(picker);
+            positionMultiWhMenu();
+            if (firstChanged) {
+                firstChanged.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        });
+
+        const hostModal = picker.closest('.modal');
+        activeMenu = menu;
+        (hostModal || document.body).appendChild(menu);
+        positionMultiWhMenu();
+
+        requestAnimationFrame(() => searchInput.focus({ preventScroll: true }));
+        setTimeout(() => {
+            if (activeMenu === menu && document.activeElement !== searchInput) {
+                searchInput.focus({ preventScroll: true });
+            }
+        }, 30);
+    }
+
+    window.initMultiWarehousePickers = function (root) {
+        const scope = root && root.querySelectorAll ? root : document;
+        scope.querySelectorAll('.multi-wh-picker').forEach(syncPickerDisplay);
+    };
+
+    document.addEventListener('click', function (e) {
+        const remBtn = e.target.closest && e.target.closest('.multi-wh-chip-remove');
+        if (remBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const picker = remBtn.closest('.multi-wh-picker');
+            if (!picker || picker.dataset.disabled === '1') return;
+            const val = remBtn.dataset.value;
+            const realCb = getPickerInputs(picker).find(cb => cb.value === val);
+            if (realCb) {
+                realCb.checked = false;
+                syncPickerDisplay(picker);
+                if (activePicker === picker) positionMultiWhMenu();
+                realCb.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            return;
+        }
+
+        const toggleBtn = e.target.closest && e.target.closest('.multi-wh-toggle');
+        if (toggleBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const picker = toggleBtn.closest('.multi-wh-picker');
+            if (!picker) return;
+            if (activePicker === picker && activeMenu) {
+                closeMultiWhMenu();
+            } else {
+                openMultiWhMenu(picker);
+            }
+            return;
+        }
+
+        if (activeMenu && !activeMenu.contains(e.target) && (!activePicker || !activePicker.contains(e.target))) {
+            closeMultiWhMenu();
+        }
+    });
+
+    document.addEventListener('mousedown', function (e) {
+        if (!activeMenu) return;
+        if (activeMenu.contains(e.target)) return;
+        if (activePicker && activePicker.contains(e.target)) return;
+        closeMultiWhMenu();
+    }, true);
+
+    document.addEventListener('keydown', function (e) {
+        if (!activeMenu) return;
+        if (e.key === 'Escape' || e.key === 'Tab') {
+            closeMultiWhMenu(e.key === 'Escape');
+        }
+    });
+
+    window.addEventListener('scroll', function (e) {
+        if (!activeMenu) return;
+        if (e.target === activeMenu || activeMenu.contains(e.target)) return;
+        positionMultiWhMenu();
+    }, true);
+
+    window.addEventListener('resize', function () {
+        if (activeMenu) positionMultiWhMenu();
+    });
+
+    document.addEventListener('hide.bs.modal', function () {
+        closeMultiWhMenu();
+    });
+
+    document.addEventListener('submit', function () {
+        closeMultiWhMenu();
+    }, true);
+
+    document.addEventListener('reset', function (e) {
+        const form = e.target;
+        if (form && form.tagName === 'FORM') {
+            setTimeout(() => window.initMultiWarehousePickers(form), 0);
         }
     });
 })();

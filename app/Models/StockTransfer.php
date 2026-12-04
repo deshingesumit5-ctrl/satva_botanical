@@ -9,7 +9,7 @@ class StockTransfer extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'transfer_date' => 'date',
+        'transfer_date' => 'datetime',
         'quantity' => 'decimal:4',
     ];
 

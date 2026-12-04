@@ -7,11 +7,13 @@ use App\Models\Plant;
 use App\Models\StateMaster;
 use App\Models\Warehouse;
 use App\Models\WarehouseConfigurationHistory;
+use App\Models\WarehouseLocationStructure;
 use App\Models\WarehouseType;
 use App\Services\AuditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class WarehouseController extends Controller
 {
@@ -61,13 +63,32 @@ class WarehouseController extends Controller
             $query->where('is_default', $request->input('is_default') === '1');
         }
 
-        $sortField = in_array($request->input('sort'), ['code', 'name', 'type', 'city', 'status', 'created_at'], true)
-            ? $request->input('sort')
-            : 'id';
+        $rawSort = (string) $request->input('sort', 'id');
         $sortDir = $request->input('dir') === 'asc' ? 'asc' : 'desc';
+        $directSorts = [
+            'code',
+            'name',
+            'type',
+            'city',
+            'detailed_location_tracking',
+            'storage_configuration_status',
+            'is_default',
+            'status',
+            'created_at',
+        ];
+
+        if ($rawSort === 'state') {
+            $query->leftJoin('state_master as sort_st', 'sort_st.id', '=', 'warehouses.state_id')
+                ->select('warehouses.*')
+                ->orderBy('sort_st.state_name', $sortDir)
+                ->orderBy('warehouses.id', $sortDir);
+        } else {
+            $sortField = in_array($rawSort, $directSorts, true) ? $rawSort : 'id';
+            $query->orderBy("warehouses.{$sortField}", $sortDir);
+        }
 
         $perPage = max(5, min(100, (int) $request->input('per_page', 10)));
-        $warehouses = $query->orderBy($sortField, $sortDir)->paginate($perPage)->withQueryString();
+        $warehouses = $query->paginate($perPage)->withQueryString();
 
         $plants = Plant::where('status', 'Active')->orderBy('name')->get();
         $warehouseTypes = WarehouseType::where('status', 'Active')->orderBy('name')->get();
@@ -94,9 +115,30 @@ class WarehouseController extends Controller
         return view('masters.warehouses.create', compact('warehouse', 'plants', 'warehouseTypes', 'states', 'suggestedCode'));
     }
 
+    public function nextCode(Request $request)
+    {
+        $typeName = trim((string) $request->input('type', ''));
+        if ($request->filled('warehouse_type_id')) {
+            $wt = WarehouseType::find((int) $request->input('warehouse_type_id'));
+            if ($wt) {
+                $typeName = $wt->name;
+            }
+        }
+        $typeName = $typeName !== '' ? $typeName : 'General';
+
+        return response()->json([
+            'code'   => Warehouse::generateNextCode($typeName),
+            'prefix' => 'WH-' . Warehouse::codePrefixForType($typeName) . '-',
+            'type'   => $typeName,
+        ]);
+    }
+
     public function store(Request $request)
     {
         $this->normalizeIncomingType($request);
+        if (!$request->filled('address_line_1') && $request->filled('address')) {
+            $request->merge(['address_line_1' => $request->input('address')]);
+        }
 
         $validated = $request->validate([
             'code' => 'nullable|string|max:30|unique:warehouses,code',
@@ -106,11 +148,11 @@ class WarehouseController extends Controller
             'description' => 'nullable|string',
             'plant_id' => 'nullable|exists:plants,id',
             'address' => 'nullable|string|max:500',
-            'address_line_1' => 'nullable|string|max:255',
+            'address_line_1' => 'required|string|max:255',
             'address_line_2' => 'nullable|string|max:255',
-            'country' => 'nullable|string|max:100',
-            'state_id' => 'nullable|exists:state_master,id',
-            'city' => 'nullable|string|max:100',
+            'country' => 'required|string|max:100',
+            'state_id' => 'required|exists:state_master,id',
+            'city' => 'required|string|max:100',
             'pincode' => 'nullable|string|max:20',
             'contact_person' => 'nullable|string|max:100',
             'contact_number' => 'nullable|string|max:30',
@@ -128,7 +170,9 @@ class WarehouseController extends Controller
         );
 
         if (!$typeId && !$typeName) {
-            return back()->withInput()->withErrors(['type' => 'Valid Warehouse Type is required.']);
+            throw ValidationException::withMessages([
+                'type' => ['Valid Warehouse Type is required.'],
+            ]);
         }
 
         $code = trim((string) ($validated['code'] ?? ''));
@@ -192,7 +236,16 @@ class WarehouseController extends Controller
             return $wh;
         });
 
-        return redirect()->route('masters.warehouses.index')->with('success', "Warehouse '{$warehouse->name}' created successfully.");
+        $msg = "Warehouse '{$warehouse->name}' created successfully.";
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.warehouses.index'),
+            ]);
+        }
+
+        return redirect()->route('masters.warehouses.index')->with('success', $msg);
     }
 
     public function show(Warehouse $warehouse)
@@ -203,12 +256,25 @@ class WarehouseController extends Controller
         $locationCount = $warehouse->storageLocations()->count();
         $activeLocationCount = $warehouse->storageLocations()->where('status', 'Active')->count();
 
+        $activeStructure = WarehouseLocationStructure::with(['activeDetails.locationType'])
+            ->where('warehouse_id', $warehouse->id)
+            ->whereIn('status', [WarehouseLocationStructure::STATUS_ACTIVE, WarehouseLocationStructure::STATUS_CONFIRMED])
+            ->orderByRaw("CASE WHEN status = 'Active' THEN 0 ELSE 1 END")
+            ->orderByDesc('version_number')
+            ->first();
+
+        $hierarchySummary = $activeStructure && $activeStructure->activeDetails->isNotEmpty()
+            ? $activeStructure->activeDetails->sortBy('hierarchy_sequence')->map(fn ($d) => $d->locationType?->name ?? '-')->implode(' → ')
+            : null;
+
         return view('masters.warehouses.show', compact(
             'warehouse',
             'inventorySummary',
             'draftReferences',
             'locationCount',
-            'activeLocationCount'
+            'activeLocationCount',
+            'activeStructure',
+            'hierarchySummary'
         ));
     }
 
@@ -234,6 +300,9 @@ class WarehouseController extends Controller
     public function update(Request $request, Warehouse $warehouse)
     {
         $this->normalizeIncomingType($request);
+        if (!$request->filled('address_line_1') && $request->filled('address')) {
+            $request->merge(['address_line_1' => $request->input('address')]);
+        }
 
         $validated = $request->validate([
             'code' => ['nullable', 'string', 'max:30', Rule::unique('warehouses', 'code')->ignore($warehouse->id)],
@@ -243,11 +312,11 @@ class WarehouseController extends Controller
             'description' => 'nullable|string',
             'plant_id' => 'nullable|exists:plants,id',
             'address' => 'nullable|string|max:500',
-            'address_line_1' => 'nullable|string|max:255',
+            'address_line_1' => 'required|string|max:255',
             'address_line_2' => 'nullable|string|max:255',
-            'country' => 'nullable|string|max:100',
-            'state_id' => 'nullable|exists:state_master,id',
-            'city' => 'nullable|string|max:100',
+            'country' => 'required|string|max:100',
+            'state_id' => 'required|exists:state_master,id',
+            'city' => 'required|string|max:100',
             'pincode' => 'nullable|string|max:20',
             'contact_person' => 'nullable|string|max:100',
             'contact_number' => 'nullable|string|max:30',
@@ -258,13 +327,14 @@ class WarehouseController extends Controller
             'remarks' => 'nullable|string',
             'status' => 'required|in:Active,Inactive',
             'code_change_reason' => 'nullable|string|max:255',
+            'change_reason' => 'nullable|string|max:255',
         ]);
 
         // Restrict Warehouse Code modification once used in inventory transactions
         $newCode = isset($validated['code']) && trim($validated['code']) !== '' ? trim($validated['code']) : $warehouse->code;
         if ($newCode !== $warehouse->code && $warehouse->hasInventoryTransactions()) {
-            return back()->withInput()->withErrors([
-                'code' => 'Warehouse Code cannot be modified after inventory transactions exist.',
+            throw ValidationException::withMessages([
+                'code' => ['Warehouse Code cannot be modified after inventory transactions exist.'],
             ]);
         }
 
@@ -273,7 +343,9 @@ class WarehouseController extends Controller
             $validated['type'] ?? null
         );
         if (!$typeId && !$typeName) {
-            return back()->withInput()->withErrors(['type' => 'Valid Warehouse Type is required.']);
+            throw ValidationException::withMessages([
+                'type' => ['Valid Warehouse Type is required.'],
+            ]);
         }
 
         // Preserve detailed_location_tracking if not submitted in backward-compatible forms
@@ -284,8 +356,8 @@ class WarehouseController extends Controller
         if ($warehouse->detailed_location_tracking && !$detailedTracking) {
             $blockers = $warehouse->detailedTrackingDisableBlockers();
             if (!empty($blockers)) {
-                return back()->withInput()->withErrors([
-                    'detailed_location_tracking' => 'Detailed Location Tracking cannot be disabled: ' . implode(' ', $blockers),
+                throw ValidationException::withMessages([
+                    'detailed_location_tracking' => ['Detailed Location Tracking cannot be disabled: ' . implode(' ', $blockers)],
                 ]);
             }
         }
@@ -296,8 +368,8 @@ class WarehouseController extends Controller
         if ($warehouse->status === 'Active' && $newStatus === 'Inactive') {
             $deactBlockers = $warehouse->deactivationBlockers();
             if (!empty($deactBlockers)) {
-                return back()->withInput()->withErrors([
-                    'status' => 'Cannot deactivate warehouse: ' . implode(' ', $deactBlockers),
+                throw ValidationException::withMessages([
+                    'status' => ['Cannot deactivate warehouse: ' . implode(' ', $deactBlockers)],
                 ]);
             }
             $draftWarnings = $warehouse->getPendingDraftMaterialReferences();
@@ -346,12 +418,20 @@ class WarehouseController extends Controller
                 'updated_by' => auth()->id(),
             ]);
 
+            $reasonText = trim((string) ($validated['change_reason'] ?? $validated['code_change_reason'] ?? '')) ?: 'Warehouse updated';
             $trackedFields = ['code', 'name', 'type', 'detailed_location_tracking', 'is_default', 'status', 'state_id', 'city'];
             foreach ($trackedFields as $field) {
                 $oldVal = $old[$field] ?? null;
                 $newVal = $warehouse->{$field};
-                if ((string) $oldVal !== (string) $newVal) {
-                    $this->logConfigChange($warehouse->id, $field, (string) $oldVal, (string) $newVal, $validated['code_change_reason'] ?? 'Warehouse updated');
+                if (in_array($field, ['detailed_location_tracking', 'is_default'], true)) {
+                    $oldStr = $oldVal ? '1' : '0';
+                    $newStr = $newVal ? '1' : '0';
+                } else {
+                    $oldStr = (string) $oldVal;
+                    $newStr = (string) $newVal;
+                }
+                if ($oldStr !== $newStr) {
+                    $this->logConfigChange($warehouse->id, $field, $oldStr, $newStr, $reasonText);
                 }
             }
 
@@ -362,6 +442,14 @@ class WarehouseController extends Controller
         if ($draftWarnings->isNotEmpty()) {
             $codes = $draftWarnings->pluck('material_code')->implode(', ');
             $msg .= " Note: Draft Material(s) ({$codes}) provisionally reference this warehouse and will require revalidation before finalization.";
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success'  => true,
+                'message'  => $msg,
+                'redirect' => route('masters.warehouses.index'),
+            ]);
         }
 
         return redirect()->route('masters.warehouses.index')->with('success', $msg);

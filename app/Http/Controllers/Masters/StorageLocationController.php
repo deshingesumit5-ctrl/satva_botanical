@@ -25,9 +25,10 @@ class StorageLocationController extends Controller
         return "COALESCE(SUM(CASE WHEN stock_lots.available_qty > 0 OR stock_lots.reserved_qty > 0 THEN stock_lots.available_qty + stock_lots.reserved_qty WHEN stock_lots.status = 'Active' AND stock_lots.qc_status IN ('QC Hold', 'QC Pending', 'Pending') AND stock_lots.received_qty > stock_lots.consumed_qty THEN stock_lots.received_qty - stock_lots.consumed_qty ELSE 0 END), 0)";
     }
 
-    private function nonDraftStockTotalsQuery(?int $warehouseId = null)
+    private function nonDraftStockTotalsQuery(int|array|null $warehouseIds = null)
     {
         $expr = $this->activeStockExpr();
+        $whIds = is_array($warehouseIds) ? array_filter($warehouseIds) : ($warehouseIds ? [$warehouseIds] : []);
 
         return StockLot::query()
             ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
@@ -36,7 +37,7 @@ class StorageLocationController extends Controller
                 $q->whereNull('stock_lots.material_id')
                   ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
             })
-            ->when($warehouseId, fn ($q) => $q->where('stock_lots.warehouse_id', $warehouseId))
+            ->when(!empty($whIds), fn ($q) => $q->whereIn('stock_lots.warehouse_id', $whIds))
             ->groupBy('stock_lots.storage_location_id')
             ->selectRaw("stock_lots.storage_location_id, {$expr} as total_qty");
     }
@@ -46,10 +47,11 @@ class StorageLocationController extends Controller
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
         $totalWarehouses = Warehouse::count();
         $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
-        $selectedWarehouseId = $request->filled('warehouse_id') ? (int) $request->input('warehouse_id') : null;
+        $selectedWarehouseIds = Warehouse::resolveSelectedFilterIds($request);
+        $selectedWarehouseId = count($selectedWarehouseIds) === 1 ? $selectedWarehouseIds[0] : null;
 
         $baseQuery = StorageLocation::query()
-            ->when($selectedWarehouseId, fn ($q) => $q->where('storage_locations.warehouse_id', $selectedWarehouseId));
+            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds));
 
         // Dynamic dashboard stats without loading all rows into memory
         $totalLocations = (clone $baseQuery)->count();
@@ -67,7 +69,7 @@ class StorageLocationController extends Controller
                 $q->whereNull('stock_lots.material_id')
                   ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
             })
-            ->when($selectedWarehouseId, fn ($q) => $q->where('stock_lots.warehouse_id', $selectedWarehouseId))
+            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('stock_lots.warehouse_id', $selectedWarehouseIds))
             ->groupBy('stock_lots.storage_location_id')
             ->havingRaw("{$stockExpr} > 0")
             ->select('stock_lots.storage_location_id');
@@ -79,7 +81,7 @@ class StorageLocationController extends Controller
             ->count();
         $emptyEligibleCount = max(0, $eligibleLocations - $occupiedCount);
 
-        $stockTotalsSub = $this->nonDraftStockTotalsQuery($selectedWarehouseId);
+        $stockTotalsSub = $this->nonDraftStockTotalsQuery($selectedWarehouseIds);
 
         $partiallyOccupiedCount = (clone $baseQuery)
             ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
@@ -132,7 +134,7 @@ class StorageLocationController extends Controller
 
         // Dynamic counts grouped by LocationType (zero hardcoding)
         $typeBreakdown = StorageLocation::query()
-            ->when($selectedWarehouseId, fn ($q) => $q->where('storage_locations.warehouse_id', $selectedWarehouseId))
+            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds))
             ->whereNotNull('storage_locations.location_type_id')
             ->join('location_types', 'location_types.id', '=', 'storage_locations.location_type_id')
             ->groupBy('location_types.id', 'location_types.name', 'location_types.code')
@@ -193,6 +195,7 @@ class StorageLocationController extends Controller
             'warehouses',
             'locationTypes',
             'selectedWarehouseId',
+            'selectedWarehouseIds',
             'totalWarehouses',
             'totalLocations',
             'activeLocations',
@@ -1215,8 +1218,9 @@ class StorageLocationController extends Controller
             });
         }
 
-        if ($warehouseId = $request->input('warehouse_id')) {
-            $query->where('storage_locations.warehouse_id', $warehouseId);
+        $whIds = Warehouse::resolveSelectedFilterIds($request);
+        if (!empty($whIds)) {
+            $query->whereIn('storage_locations.warehouse_id', $whIds);
         }
 
         if ($locationTypeId = $request->input('location_type_id')) {

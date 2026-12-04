@@ -178,8 +178,6 @@ class MasterUiAndFilterImprovementsTest extends TestCase
     {
         $routes = [
             'masters.companies.index',
-            'masters.warehouses.index',
-            'masters.location-types.index',
             'masters.material-categories.index',
             'masters.materials.index',
             'masters.states.index',
@@ -203,6 +201,15 @@ class MasterUiAndFilterImprovementsTest extends TestCase
             $res->assertOk();
             $res->assertDontSee('toggle-status', false);
         }
+
+        // Warehouse & Location Type listings expose row-level Activate / Deactivate per FRD
+        $this->actingAs($this->admin)->get(route('masters.warehouses.index'))
+            ->assertOk()
+            ->assertSee('toggle-status', false);
+
+        $this->actingAs($this->admin)->get(route('masters.location-types.index'))
+            ->assertOk()
+            ->assertSee('toggle-status', false);
 
         // Preserve existing state master invariant: no delete buttons on states index
         $this->actingAs($this->admin)->get(route('masters.states.index'))

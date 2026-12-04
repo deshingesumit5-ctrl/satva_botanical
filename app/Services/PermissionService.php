@@ -254,8 +254,13 @@ class PermissionService
             $parts = explode('.', $routeName);
             $resource = str_replace('-', '_', $parts[1] ?? '');
             $routeAction = $parts[2] ?? 'index';
-            if ($resource === 'warehouses' && $routeAction === 'types') {
-                return 'masters.warehouses.edit';
+            if ($resource === 'warehouses') {
+                if ($routeAction === 'types') {
+                    return 'masters.warehouses.edit';
+                }
+                if ($routeAction === 'next-code') {
+                    return ['masters.warehouses.view', 'masters.warehouses.add', 'masters.warehouses.edit'];
+                }
             }
             if ($resource === 'location_structures') {
                 if ($routeAction === 'warehouse-info') {
@@ -456,7 +461,7 @@ class PermissionService
             if (str_starts_with($routeName, 'inventory.location-mapping.')) {
                 $act = substr($routeName, strlen('inventory.location-mapping.'));
                 return match ($act) {
-                    'index', 'fifo-suggestions' => 'inventory.location_mapping.view',
+                    'index', 'fifo-suggestions', 'locations', 'eligible-lots' => 'inventory.location_mapping.view',
                     'reserve' => 'inventory.location_mapping.add',
                     'release-reservation', 'reverse-transaction' => 'inventory.location_mapping.edit',
                     default => 'inventory.location_mapping.view',
@@ -473,6 +478,9 @@ class PermissionService
             }
             if (str_starts_with($routeName, 'inventory.transfers.')) {
                 $act = substr($routeName, strlen('inventory.transfers.'));
+                if (in_array($act, ['locations', 'lots'], true)) {
+                    return ['inventory.transfers.view', 'inventory.transfers.add'];
+                }
                 return 'inventory.transfers.' . self::mapResourceAction($act, $method);
             }
             if (str_starts_with($routeName, 'inventory.adjustments.')) {

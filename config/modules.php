@@ -121,7 +121,7 @@ return [
             'subgroup' => 'Company Setup',
             'icon'     => 'bi-diagram-3-fill',
             'route'    => 'masters.location-structures.index',
-            'actions'  => ['view', 'add', 'edit', 'delete', 'export'],
+            'actions'  => ['view', 'add', 'edit', 'delete', 'export', 'override'],
         ],
         [
             'key'      => 'masters.bulk_locations',

@@ -828,3 +828,105 @@ table.table td .d-inline-flex .btn-icon,
 table.table td .d-inline-flex .btn-sm {
     flex-shrink: 0;
 }
+
+/* --- Reusable Multi-Warehouse Picker (Modal & Filter Bar Safe Floating Menu) --- */
+.multi-wh-picker .multi-wh-toggle {
+    cursor: pointer;
+}
+
+.multi-wh-picker .multi-wh-toggle.sattva-select-open {
+    border-color: #059669 !important;
+    box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15) !important;
+    background-color: #ffffff !important;
+}
+
+.multi-wh-picker .multi-wh-toggle:disabled {
+    background-color: #f1f5f9 !important;
+    color: #64748b !important;
+    cursor: not-allowed !important;
+}
+
+.multi-wh-chip {
+    font-weight: 500;
+    font-size: 0.74rem;
+    padding: 0.28rem 0.45rem;
+}
+
+.multi-wh-menu {
+    position: fixed;
+    z-index: 100065;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    box-shadow: 0 12px 28px -5px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+    padding: 8px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.multi-wh-menu-header {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.multi-wh-menu-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+}
+
+.multi-wh-options-list {
+    overflow-y: auto;
+    overflow-x: hidden;
+    max-height: 220px;
+}
+
+.multi-wh-options-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.multi-wh-options-list::-webkit-scrollbar-track {
+    background: #f8fafc;
+    border-radius: 6px;
+}
+
+.multi-wh-options-list::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 6px;
+}
+
+.multi-wh-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.1s ease;
+}
+
+.multi-wh-option:hover {
+    background-color: #ecfdf5;
+}
+
+.multi-wh-option .form-check-input {
+    margin: 0;
+    flex-shrink: 0;
+    cursor: pointer;
+}
+
+.multi-wh-option-label {
+    font-size: 13px;
+    color: #0f172a;
+    line-height: 1.3;
+    cursor: pointer;
+    flex: 1 1 auto;
+}

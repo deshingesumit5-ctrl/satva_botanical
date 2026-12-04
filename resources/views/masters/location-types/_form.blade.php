@@ -17,17 +17,22 @@
         <h6 class="fw-bold text-dark small mb-0">A. Basic Information</h6>
     </div>
 
-    <div class="col-md-4">
+    <div class="col-md-3">
+        <label class="form-label">Location Type ID</label>
+        <input type="text" class="form-control bg-light fw-semibold"
+            value="{{ $isEdit ? '#' . $locationType->id : 'Auto-generated' }}" readonly>
+    </div>
+    <div class="col-md-3">
         <label class="form-label required">Location Type Code</label>
         <input type="text" name="code" class="form-control text-uppercase"
             value="{{ old('code', $locationType->code ?? '') }}" placeholder="e.g. RACK, BIN, TANK" required>
     </div>
-    <div class="col-md-5">
+    <div class="col-md-4">
         <label class="form-label required">Location Type Name</label>
         <input type="text" name="name" class="form-control"
             value="{{ old('name', $locationType->name ?? '') }}" placeholder="e.g. Rack, Floor, Bin" required>
     </div>
-    <div class="col-md-3">
+    <div class="col-md-2">
         <label class="form-label required">Status</label>
         <select name="status" class="form-select" required>
             <option value="Active" {{ old('status', $locationType->status ?? 'Active') === 'Active' ? 'selected' : '' }}>Active</option>
@@ -41,7 +46,7 @@
             <option value="">Warehouse (Root Level 0)</option>
             @foreach($parentCandidates as $pc)
                 <option value="{{ $pc->id }}" {{ (string) old('parent_location_type_id', $locationType->parent_location_type_id ?? '') === (string) $pc->id ? 'selected' : '' }}>
-                    {{ $pc->name }} ({{ $pc->code }}) — Seq {{ $pc->hierarchy_sequence }}
+                    {{ $pc->name }} ({{ $pc->code }}) — Seq {{ $pc->hierarchy_sequence }}{{ $pc->status !== 'Active' ? ' [Inactive]' : '' }}
                 </option>
             @endforeach
         </select>

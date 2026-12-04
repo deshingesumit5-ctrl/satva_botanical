@@ -69,12 +69,12 @@
                         <input type="text" name="search" value="{{ request('search') }}" class="form-control" placeholder="Search code, name, path...">
                     </div>
                     <div class="col-md-2">
-                        <select name="warehouse_id" class="form-select">
-                            <option value="">All Warehouses</option>
-                            @foreach($warehouses as $w)
-                                <option value="{{ $w->id }}" {{ (string) request('warehouse_id') === (string) $w->id ? 'selected' : '' }}>{{ $w->code }} - {{ $w->name }}</option>
-                            @endforeach
-                        </select>
+                        <x-multi-warehouse-picker
+                            name="warehouse_ids"
+                            :warehouses="$warehouses"
+                            :selected="$selectedWarehouseIds ?? []"
+                            placeholder="All Warehouses"
+                        />
                     </div>
                     <div class="col-md-2">
                         <select name="location_type_id" class="form-select">

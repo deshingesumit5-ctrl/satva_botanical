@@ -272,4 +272,281 @@ class InventoryLocationMappingSpecTest extends TestCase
         $resForm = $this->actingAs($this->admin)->get(route('inventory.stock.opening-entry-form'));
         $resForm->assertRedirect(route('masters.materials.index'));
     }
+
+    public function test_stock_transfer_scalability_endpoints_date_status_and_qc_expiry_validation(): void
+    {
+        $whSrc = Warehouse::create([
+            'code' => 'WH-TS-' . substr(uniqid(), -4),
+            'name' => 'Transfer Src WH',
+            'type' => 'Raw Material',
+            'detailed_location_tracking' => true,
+            'storage_configuration_status' => 'Configured',
+            'status' => 'Active',
+        ]);
+        $whDst = Warehouse::create([
+            'code' => 'WH-TD-' . substr(uniqid(), -4),
+            'name' => 'Transfer Dest WH',
+            'type' => 'Raw Material',
+            'detailed_location_tracking' => true,
+            'storage_configuration_status' => 'Configured',
+            'status' => 'Active',
+        ]);
+
+        $binType = LocationType::where('code', 'BIN')->firstOrFail();
+        $rackType = LocationType::where('code', 'RACK')->firstOrFail();
+
+        $srcBin = StorageLocation::create([
+            'warehouse_id' => $whSrc->id, 'location_type_id' => $binType->id,
+            'location_code' => 'TS-B01-' . uniqid(), 'name' => 'Source Bin',
+            'is_inventory_storage' => true, 'status' => 'Active',
+        ]);
+        $dstRack = StorageLocation::create([
+            'warehouse_id' => $whDst->id, 'location_type_id' => $rackType->id,
+            'location_code' => 'TD-R01-' . uniqid(), 'name' => 'Non-Storage Rack',
+            'is_inventory_storage' => false, 'status' => 'Active',
+        ]);
+        $dstBin = StorageLocation::create([
+            'warehouse_id' => $whDst->id, 'location_type_id' => $binType->id,
+            'location_code' => 'TD-B02-' . uniqid(), 'name' => 'Target Storage Bin',
+            'is_inventory_storage' => true, 'status' => 'Active',
+        ]);
+        $dstInactive = StorageLocation::create([
+            'warehouse_id' => $whDst->id, 'location_type_id' => $binType->id,
+            'location_code' => 'TD-B99-' . uniqid(), 'name' => 'Inactive Bin',
+            'is_inventory_storage' => true, 'status' => 'Inactive',
+        ]);
+
+        $uom = Uom::where('status', 'Active')->firstOrFail();
+        $cat = MaterialCategory::firstOrFail();
+        $mat = Material::create([
+            'material_code' => 'MAT-XFER-' . uniqid(),
+            'name' => 'Transfer Spec Herb ' . uniqid(),
+            'category_id' => $cat->id,
+            'material_category' => 'Raw',
+            'base_uom_id' => $uom->id,
+            'inventory_applicable' => true,
+            'material_status' => Material::STATUS_FINALIZED,
+            'status' => 'Active',
+        ]);
+
+        $stockSvc = app(StockService::class);
+        $validLot = $stockSvc->inward([
+            'material_id' => $mat->id,
+            'lot_number' => 'LOT-OK-' . uniqid(),
+            'warehouse_id' => $whSrc->id,
+            'storage_location_id' => $srcBin->id,
+            'quantity' => 150,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+            'qc_status' => 'QC Approved',
+        ]);
+        $holdLot = $stockSvc->inward([
+            'material_id' => $mat->id,
+            'lot_number' => 'LOT-HOLD-' . uniqid(),
+            'warehouse_id' => $whSrc->id,
+            'storage_location_id' => $srcBin->id,
+            'quantity' => 50,
+            'expiry_date' => now()->addMonths(6)->toDateString(),
+            'qc_status' => 'QC Hold',
+        ]);
+        $expiredLot = $stockSvc->inward([
+            'material_id' => $mat->id,
+            'lot_number' => 'LOT-EXP-' . uniqid(),
+            'warehouse_id' => $whSrc->id,
+            'storage_location_id' => $srcBin->id,
+            'quantity' => 40,
+            'expiry_date' => now()->subDays(5)->toDateString(),
+            'qc_status' => 'QC Approved',
+        ]);
+
+        // Create modal view shows preview Transfer ID, datetime-local Transfer Date, Status Posted, and does NOT preload all locations
+        $createRes = $this->actingAs($this->admin)->withHeader('X-Sattva-Modal', '1')->get(route('inventory.transfers.create'));
+        $createRes->assertStatus(200)
+            ->assertSee('Transfer ID', false)
+            ->assertSee('name="transfer_date"', false)
+            ->assertSee('Posted', false)
+            ->assertSee('Source Location', false)
+            ->assertSee('UOM', false)
+            ->assertDontSee($dstBin->location_code, false)
+            ->assertDontSee($dstRack->location_code, false);
+
+        // Destination locations AJAX endpoint returns ONLY active inventory_storage=true locations in to_warehouse_id
+        $locRes = $this->actingAs($this->admin)->getJson(route('inventory.transfers.locations', [
+            'warehouse_id' => $whDst->id,
+            'q' => 'TD-B',
+        ]));
+        $locRes->assertStatus(200)
+            ->assertJson(['detailed_location_tracking' => true])
+            ->assertJsonFragment(['id' => $dstBin->id, 'location_code' => $dstBin->location_code])
+            ->assertJsonMissing(['id' => $dstRack->id])
+            ->assertJsonMissing(['id' => $dstInactive->id]);
+
+        // Lots AJAX endpoint returns only QC-approved, non-expired lots
+        $lotRes = $this->actingAs($this->admin)->getJson(route('inventory.transfers.lots', [
+            'warehouse_id' => $whSrc->id,
+            'material_id' => $mat->id,
+        ]));
+        $lotRes->assertStatus(200)
+            ->assertJsonFragment(['id' => $validLot->id, 'lot_number' => $validLot->lot_number])
+            ->assertJsonMissing(['id' => $holdLot->id])
+            ->assertJsonMissing(['id' => $expiredLot->id]);
+
+        // QC Hold and Expired lots are blocked by StockTransferController::store and StockService::transfer
+        $this->actingAs($this->admin)->postJson(route('inventory.transfers.store'), [
+            'from_warehouse_id' => $whSrc->id,
+            'to_warehouse_id' => $whDst->id,
+            'transfer_date' => '2026-12-04T14:30',
+            'items' => [[
+                'stock_lot_id' => $holdLot->id,
+                'quantity' => 10,
+                'to_location_id' => $dstBin->id,
+            ]],
+        ])->assertStatus(422)->assertJsonValidationErrors(['items.0.stock_lot_id']);
+
+        try {
+            $stockSvc->transfer($expiredLot->id, $whDst->id, $dstBin->id, 10, 'Expired test', $this->admin->id);
+            $this->fail('Expected RuntimeException for expired lot transfer');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Expired lot', $e->getMessage());
+        }
+
+        // Valid transfer persists submitted transfer_date and status='Posted'
+        $okRes = $this->actingAs($this->admin)->postJson(route('inventory.transfers.store'), [
+            'from_warehouse_id' => $whSrc->id,
+            'to_warehouse_id' => $whDst->id,
+            'transfer_date' => '2026-12-04T15:45',
+            'reason' => 'Scheduled spec transfer',
+            'items' => [[
+                'stock_lot_id' => $validLot->id,
+                'quantity' => 30,
+                'to_location_id' => $dstBin->id,
+            ]],
+        ]);
+        $okRes->assertStatus(200)->assertJson(['success' => true]);
+
+        $transfer = \App\Models\StockTransfer::where('stock_lot_id', $validLot->id)->latest('id')->firstOrFail();
+        $this->assertEquals('Posted', $transfer->status);
+        $this->assertEquals('2026-12-04 15:45:00', $transfer->transfer_date->format('Y-m-d H:i:s'));
+    }
+
+    public function test_location_mapping_modals_filters_partial_release_and_manual_reversal_reason(): void
+    {
+        $wh = Warehouse::create([
+            'code' => 'WH-LM-' . substr(uniqid(), -4),
+            'name' => 'LocMap Spec WH',
+            'type' => 'Raw Material',
+            'detailed_location_tracking' => true,
+            'storage_configuration_status' => 'Configured',
+            'status' => 'Active',
+        ]);
+        $binType = LocationType::where('code', 'BIN')->firstOrFail();
+        $bin = StorageLocation::create([
+            'warehouse_id' => $wh->id, 'location_type_id' => $binType->id,
+            'location_code' => 'LM-B01-' . uniqid(), 'name' => 'LM Bin 1',
+            'is_inventory_storage' => true, 'status' => 'Active',
+        ]);
+        $uom = Uom::where('status', 'Active')->firstOrFail();
+        $cat = MaterialCategory::firstOrFail();
+        $mat = Material::create([
+            'material_code' => 'MAT-LM-' . uniqid(),
+            'name' => 'LocMap Herb ' . uniqid(),
+            'category_id' => $cat->id,
+            'material_category' => 'Raw',
+            'base_uom_id' => $uom->id,
+            'inventory_applicable' => true,
+            'material_status' => Material::STATUS_FINALIZED,
+            'status' => 'Active',
+        ]);
+
+        $stockSvc = app(StockService::class);
+        $lot = $stockSvc->inward([
+            'material_id' => $mat->id,
+            'lot_number' => 'LOT-LM-' . uniqid(),
+            'warehouse_id' => $wh->id,
+            'storage_location_id' => $bin->id,
+            'quantity' => 100,
+            'qc_status' => 'QC Approved',
+        ]);
+
+        // Index renders all Section 8.3 columns, filters, and modals
+        $idxRes = $this->actingAs($this->admin)->get(route('inventory.location-mapping.index', [
+            'warehouse_id' => $wh->id,
+            'status' => 'Active',
+            'availability' => 'available',
+            'transaction_source' => 'STOCK_INWARD',
+            'date_from' => now()->toDateString(),
+            'date_to' => now()->toDateString(),
+        ]));
+        $idxRes->assertStatus(200)
+            ->assertSee('Mapping ID', false)
+            ->assertSee('Material Code', false)
+            ->assertSee('Lot Status / Expiry', false)
+            ->assertSee('Last Transaction Ref', false)
+            ->assertSee('Updated At', false)
+            ->assertSee('Source Document', false)
+            ->assertSee('Posted By', false)
+            ->assertSee('Posted At', false)
+            ->assertSee('id="reserveStockModal"', false)
+            ->assertSee('id="releaseReservationModal"', false)
+            ->assertSee('id="reverseTransactionModal"', false)
+            ->assertSee('id="fifoSuggestionsModal"', false)
+            ->assertDontSee('Authorized manual reversal', false);
+
+        // Dynamic locations filter endpoint
+        $this->actingAs($this->admin)->getJson(route('inventory.location-mapping.locations', ['warehouse_id' => $wh->id]))
+            ->assertStatus(200)
+            ->assertJsonFragment(['id' => $bin->id, 'location_code' => $bin->location_code]);
+
+        // Eligible lots endpoint
+        $this->actingAs($this->admin)->getJson(route('inventory.location-mapping.eligible-lots', ['warehouse_id' => $wh->id, 'material_id' => $mat->id]))
+            ->assertStatus(200)
+            ->assertJsonFragment(['id' => $lot->id, 'lot_number' => $lot->lot_number]);
+
+        // Reserve Stock via modal endpoint (over-reserve blocked, valid reserve succeeds)
+        $this->actingAs($this->admin)->postJson(route('inventory.location-mapping.reserve'), [
+            'source_type' => 'Production',
+            'source_document_no' => 'BATCH-SPEC-01',
+            'stock_lot_id' => $lot->id,
+            'quantity' => 150,
+        ])->assertStatus(422)->assertJsonValidationErrors(['quantity']);
+
+        $this->actingAs($this->admin)->postJson(route('inventory.location-mapping.reserve'), [
+            'source_type' => 'Production',
+            'source_document_no' => 'BATCH-SPEC-01',
+            'stock_lot_id' => $lot->id,
+            'quantity' => 40,
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $reservation = InventoryReservation::where('stock_lot_id', $lot->id)->firstOrFail();
+        $bal = InventoryLocationBalance::where('stock_lot_id', $lot->id)->firstOrFail();
+        $this->assertEquals(40.0, (float) $bal->reserved_quantity);
+        $this->assertEquals(60.0, (float) $bal->available_quantity);
+
+        // Release requires mandatory reason & <= remaining; partial release of 15 works accurately
+        $this->actingAs($this->admin)->postJson(route('inventory.location-mapping.release-reservation', $reservation), [
+            'quantity' => 15,
+            'reason' => '',
+        ])->assertStatus(422)->assertJsonValidationErrors(['reason']);
+
+        $this->actingAs($this->admin)->postJson(route('inventory.location-mapping.release-reservation', $reservation), [
+            'quantity' => 15,
+            'reason' => 'Batch qty reduced',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $reservation->refresh();
+        $bal->refresh();
+        $this->assertEquals(15.0, (float) $reservation->released_quantity);
+        $this->assertEquals(25.0, $reservation->remaining_reserved);
+        $this->assertEquals(25.0, (float) $bal->reserved_quantity);
+        $this->assertEquals(75.0, (float) $bal->available_quantity);
+
+        // Reverse transaction enforces non-empty user reason
+        $tx = InventoryTransaction::where('transaction_source_type', 'STOCK_INWARD')
+            ->where('warehouse_id', $wh->id)
+            ->latest('id')
+            ->firstOrFail();
+
+        $this->actingAs($this->admin)->postJson(route('inventory.location-mapping.reverse-transaction', $tx), [
+            'reason' => '',
+        ])->assertStatus(422)->assertJsonValidationErrors(['reason']);
+    }
 }

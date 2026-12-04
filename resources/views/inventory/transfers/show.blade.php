@@ -8,7 +8,7 @@
                 <h2 class="page-title mb-0">{{ $transfer->transfer_number }}</h2>
                 <span class="badge-status badge-status-{{ strtolower($transfer->status) }}">{{ $transfer->status }}</span>
             </div>
-            <p class="page-subtitle">Transferred on: {{ $transfer->created_at?->format('d-m-Y H:i') }} | User: {{ $transfer->transferredByUser?->name ?? $transfer->user?->name ?? 'System' }}</p>
+            <p class="page-subtitle">Transferred on: {{ ($transfer->transfer_date ?? $transfer->created_at)?->format('d-m-Y H:i') }} | User: {{ $transfer->transferredByUser?->name ?? $transfer->user?->name ?? 'System' }}</p>
         </div>
         <a href="{{ route('inventory.transfers.index') }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i> Back</a>
     </div>
