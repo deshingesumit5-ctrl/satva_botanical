@@ -54,6 +54,21 @@
                     <label class="form-label">Address</label>
                     <textarea name="address" class="form-control" rows="2">{{ old('address', $plant->address) }}</textarea>
                 </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Contact Number</label>
+                        <input type="text" name="contact" class="form-control @error('contact') is-invalid @enderror"
+                            value="{{ old('contact', $plant->contact) }}" placeholder="10-digit mobile"
+                            maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric">
+                        @error('contact')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Email</label>
+                        <input type="email" name="email" class="form-control @error('email') is-invalid @enderror"
+                            value="{{ old('email', $plant->email) }}" placeholder="plant@example.com">
+                        @error('email')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                </div>
                 <div class="mb-4">
                     <label class="form-label">Status</label>
                     <select name="status" class="form-select">

@@ -129,6 +129,17 @@
                         <textarea name="address" class="form-control" rows="2"
                             placeholder="Plant physical location..."></textarea>
                     </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Contact Number</label>
+                            <input type="text" name="contact" class="form-control" placeholder="10-digit mobile"
+                                maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Email</label>
+                            <input type="email" name="email" class="form-control" placeholder="plant@example.com">
+                        </div>
+                    </div>
                     <div class="mb-3">
                         <label class="form-label">Status</label>
                         <select name="status" class="form-select">

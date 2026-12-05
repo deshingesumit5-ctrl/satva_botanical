@@ -46,6 +46,12 @@
                             placeholder="Name of Manager / Lead">
                         @error('department_head') <div class="invalid-feedback">{{ $message }}</div> @enderror
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label">Description</label>
+                        <textarea name="description" class="form-control @error('description') is-invalid @enderror" rows="2"
+                            placeholder="Optional department notes...">{{ old('description', $department->description) }}</textarea>
+                        @error('description') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    </div>
                     <div class="form-check mb-4">
                         <input type="hidden" name="status" value="Inactive">
                         <input class="form-check-input" type="checkbox" name="status" value="Active" id="editDeptPageActive"

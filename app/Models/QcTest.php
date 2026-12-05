@@ -10,6 +10,11 @@ class QcTest extends Model
     use SoftDeletes;
     protected $guarded = [];
 
+    protected $casts = [
+        'standard_min' => 'float',
+        'standard_max' => 'float',
+    ];
+
     public function getNameAttribute()
     {
         return $this->attributes['test_name'] ?? $this->attributes['name'] ?? '';

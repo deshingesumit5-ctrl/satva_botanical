@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Masters;
 use App\Http\Controllers\Controller;
 use App\Models\Activity;
 use App\Services\AuditService;
+use App\Support\CodeGenerator;
 use Illuminate\Http\Request;
 
 class ActivityController extends Controller
@@ -34,8 +35,15 @@ class ActivityController extends Controller
 
     public function store(Request $request)
     {
+        if ($request->has('code')) {
+            $request->merge(['code' => trim((string) $request->input('code')) ?: null]);
+        }
+        if (!$request->filled('duration_uom')) {
+            $request->merge(['duration_uom' => 'Minutes']);
+        }
+
         $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:activities,code',
+            'code' => 'nullable|string|max:30|unique:activities,code',
             'name' => 'required|string|max:100',
             'activity_type' => 'nullable|string|max:50',
             'description' => 'nullable|string',
@@ -44,6 +52,10 @@ class ActivityController extends Controller
             'instructions' => 'nullable|string',
             'status' => 'required|in:Active,Inactive',
         ]);
+
+        if (empty($validated['code'])) {
+            $validated['code'] = CodeGenerator::next(Activity::class, 'code', 'ACT-');
+        }
 
         $validated['start_time_required'] = $request->boolean('start_time_required', true);
         $validated['end_time_required'] = $request->boolean('end_time_required', true);

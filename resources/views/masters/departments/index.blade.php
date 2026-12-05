@@ -107,6 +107,9 @@
                         <div class="mb-3"><label class="form-label small fw-semibold">Department Head</label><input
                                 type="text" name="department_head" class="form-control"
                                 placeholder="Name of Manager / Lead"></div>
+                        <div class="mb-3"><label class="form-label small fw-semibold">Description</label><textarea
+                                name="description" class="form-control" rows="2"
+                                placeholder="Optional department notes..."></textarea></div>
                         <div class="form-check">
                             <input type="hidden" name="status" value="Inactive">
                             <input class="form-check-input" type="checkbox" name="status" value="Active"
@@ -120,83 +123,4 @@
             </div>
         </div>
     </div>
-
-    <div class="modal fade" id="editDeptModal" tabindex="-1">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content border-0 rounded-4 shadow">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold">Update Department</h5><button type="button" class="btn-close"
-                        data-bs-dismiss="modal"></button>
-                </div>
-                <form id="editDeptForm" method="POST">
-                    @csrf @method('PUT')
-                    <div class="modal-body">
-                        <div class="mb-3"><label class="form-label small fw-semibold required">Code</label><input
-                                type="text" name="code" id="edCode" class="form-control" placeholder="e.g. DEPT-QC" required></div>
-                        <div class="mb-3"><label class="form-label small fw-semibold required">Department Name</label><input
-                                type="text" name="name" id="edName" class="form-control" placeholder="e.g. Quality Control" required></div>
-                        <div class="mb-3">
-                            <label class="form-label small fw-semibold">Plant</label>
-                            <select name="plant_id" id="edPlantId" class="form-select">
-                                <option value="">Select Plant</option>
-                                @foreach($plants as $p)
-                                <option value="{{ $p->id }}">{{ $p->name }}</option>@endforeach
-                            </select>
-                        </div>
-                        <div class="mb-3"><label class="form-label small fw-semibold">Department Head</label><input
-                                type="text" name="department_head" id="edHead" class="form-control" placeholder="Name of Manager / Lead"></div>
-                        <div class="form-check">
-                            <input type="hidden" name="status" value="Inactive">
-                            <input class="form-check-input" type="checkbox" name="status" value="Active"
-                                id="edStatus"><label class="form-check-label fw-semibold" for="edStatus">Active</label>
-                        </div>
-                    </div>
-                    <div class="modal-footer border-0 pt-0"><button type="button" class="btn btn-outline-secondary"
-                            data-bs-dismiss="modal">Cancel</button><button type="button" class="btn btn-primary-sattva"
-                            onclick="confirmUpdateDept()">Save Changes</button></div>
-                </form>
-            </div>
-        </div>
-    </div>
 @endsection
-
-@push('scripts')
-    <script>
-        function editDept(id) {
-            fetch(`/masters/departments/${id}/edit`, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-                .then(res => res.json())
-                .then(data => {
-                    document.getElementById('editDeptForm').action = `/masters/departments/${id}`;
-                    document.getElementById('edCode').value = data.code || '';
-                    document.getElementById('edName').value = data.name;
-                    document.getElementById('edPlantId').value = data.plant_id || '';
-                    document.getElementById('edPlantId').dispatchEvent(new Event('change', { bubbles: true }));
-                    document.getElementById('edHead').value = data.department_head || '';
-                    document.getElementById('edStatus').checked = (data.status === 'Active');
-                    new bootstrap.Modal(document.getElementById('editDeptModal')).show();
-                });
-        }
-        function confirmUpdateDept() {
-            openConfirmModal({
-                title: 'Do you want to update this?',
-                message: 'Save changes to this department record.',
-                icon: 'bi-pencil-square',
-                iconColor: '#059669',
-                confirmText: 'Yes, Update',
-                confirmClass: 'btn-success',
-                onConfirm: () => document.getElementById('editDeptForm').submit()
-            });
-        }
-        function deleteDept(id, name) {
-            openConfirmModal({
-                title: 'Do you want to delete this?',
-                message: `Department "${name}" will be deleted. This action cannot be undone.`,
-                icon: 'bi-trash',
-                iconColor: '#dc2626',
-                confirmText: 'Yes, Delete',
-                confirmClass: 'btn-danger',
-                onConfirm: () => document.getElementById('del-dept-' + id).submit()
-            });
-        }
-    </script>
-@endpush

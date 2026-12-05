@@ -13,6 +13,9 @@ class Parameter extends Model
     protected $casts = [
         'decimal_precision' => 'integer',
         'options' => 'array',
+        'min_value' => 'float',
+        'max_value' => 'float',
+        'is_mandatory' => 'boolean',
     ];
 
     public function recipeParameters()

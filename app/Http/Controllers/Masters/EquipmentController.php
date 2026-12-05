@@ -8,6 +8,7 @@ use App\Models\Equipment;
 use App\Models\Plant;
 use App\Models\Uom;
 use App\Services\AuditService;
+use App\Support\CodeGenerator;
 use Illuminate\Http\Request;
 
 class EquipmentController extends Controller
@@ -52,36 +53,11 @@ class EquipmentController extends Controller
 
     public function store(Request $request)
     {
-        if ($request->has('equipment_type') && !$request->has('category')) {
-            $request->merge(['category' => $request->equipment_type]);
-        }
-        if (!$request->filled('equipment_status')) {
-            if ($request->status === 'Maintenance') {
-                $request->merge(['equipment_status' => 'Under Maintenance', 'status' => 'Active']);
-            } else {
-                $request->merge(['equipment_status' => 'Available']);
-            }
-        }
+        $validated = $this->validateEquipment($request, null);
 
-        $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:equipments,code',
-            'name' => 'required|string|max:100',
-            'category' => 'nullable|string|max:50',
-            'capacity' => 'nullable|numeric|min:0',
-            'capacity_uom_id' => 'nullable|exists:uoms,id',
-            'plant_id' => 'nullable|exists:plants,id',
-            'department_id' => 'nullable|exists:departments,id',
-            'location' => 'nullable|string|max:100',
-            'equipment_status' => 'required|in:Available,Under Maintenance,Calibrating,In Use',
-            'calibration_required' => 'boolean',
-            'last_calibration_date' => 'nullable|date',
-            'next_calibration_date' => 'nullable|date',
-            'maintenance_due_date' => 'nullable|date',
-            'remarks' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
-
-        $validated['calibration_required'] = $request->boolean('calibration_required');
+        if (empty($validated['code'])) {
+            $validated['code'] = CodeGenerator::next(Equipment::class, 'code', 'EQ-');
+        }
 
         $equipment = Equipment::create($validated);
         AuditService::log('masters', $equipment->code, 'create', null, $equipment->toArray(), 'Created equipment');
@@ -102,21 +78,39 @@ class EquipmentController extends Controller
 
     public function update(Request $request, Equipment $equipment)
     {
+        $validated = $this->validateEquipment($request, $equipment);
+
+        $old = $equipment->toArray();
+        $equipment->update($validated);
+        AuditService::log('masters', $equipment->code, 'update', $old, $equipment->toArray(), 'Updated equipment');
+
+        return redirect()->route('masters.equipments.index')->with('success', "Equipment '{$equipment->name}' updated successfully.");
+    }
+
+    private function validateEquipment(Request $request, ?Equipment $existing): array
+    {
         if ($request->has('equipment_type') && !$request->has('category')) {
             $request->merge(['category' => $request->equipment_type]);
+        }
+        if ($request->has('calibration_due_date') && !$request->has('next_calibration_date')) {
+            $request->merge(['next_calibration_date' => $request->input('calibration_due_date') ?: null]);
+        }
+        if ($request->has('code')) {
+            $request->merge(['code' => trim((string) $request->input('code')) ?: null]);
         }
         if (!$request->filled('equipment_status')) {
             if ($request->status === 'Maintenance') {
                 $request->merge(['equipment_status' => 'Under Maintenance', 'status' => 'Active']);
             } else {
-                $request->merge(['equipment_status' => $equipment->equipment_status ?? 'Available']);
+                $request->merge(['equipment_status' => $existing->equipment_status ?? 'Available']);
             }
         }
 
-        $validated = $request->validate([
+        $rules = [
             'name' => 'required|string|max:100',
             'category' => 'nullable|string|max:50',
             'capacity' => 'nullable|numeric|min:0',
+            'capacity_uom' => 'nullable|string|max:50',
             'capacity_uom_id' => 'nullable|exists:uoms,id',
             'plant_id' => 'nullable|exists:plants,id',
             'department_id' => 'nullable|exists:departments,id',
@@ -128,15 +122,26 @@ class EquipmentController extends Controller
             'maintenance_due_date' => 'nullable|date',
             'remarks' => 'nullable|string',
             'status' => 'required|in:Active,Inactive',
-        ]);
+        ];
+        if ($existing === null) {
+            $rules['code'] = 'nullable|string|max:30|unique:equipments,code';
+        }
 
+        $validated = $request->validate($rules);
         $validated['calibration_required'] = $request->boolean('calibration_required');
 
-        $old = $equipment->toArray();
-        $equipment->update($validated);
-        AuditService::log('masters', $equipment->code, 'update', $old, $equipment->toArray(), 'Updated equipment');
+        $uomText = trim((string) ($validated['capacity_uom'] ?? ''));
+        if ($uomText !== '' && empty($validated['capacity_uom_id'])) {
+            $norm = mb_strtolower($uomText);
+            $matchedId = Uom::whereRaw('LOWER(TRIM(uom_code)) = ? OR LOWER(TRIM(uom_name)) = ?', [$norm, $norm])->value('id');
+            if ($matchedId) {
+                $validated['capacity_uom_id'] = $matchedId;
+            }
+        } elseif (!empty($validated['capacity_uom_id']) && $uomText === '') {
+            $validated['capacity_uom'] = Uom::where('id', $validated['capacity_uom_id'])->value('uom_code');
+        }
 
-        return redirect()->route('masters.equipments.index')->with('success', "Equipment '{$equipment->name}' updated successfully.");
+        return $validated;
     }
 
     public function destroy(Equipment $equipment)

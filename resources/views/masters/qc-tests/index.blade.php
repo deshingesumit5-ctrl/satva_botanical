@@ -112,17 +112,26 @@
                         <input type="text" name="name" class="form-control" required placeholder="e.g. HPLC Assay (% HCA)">
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label">Test Code</label>
                             <input type="text" name="code" class="form-control" placeholder="Auto-generated if blank">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label required">Test Type</label>
                             <select name="test_type" class="form-select" required>
                                 <option value="Chemical">Chemical</option>
                                 <option value="Microbiological">Microbiological</option>
                                 <option value="Physical">Physical</option>
                                 <option value="Instrumental">Instrumental</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label required">Result Type</label>
+                            <select name="result_type" class="form-select" required>
+                                <option value="Numeric" selected>Numeric</option>
+                                <option value="Text">Text</option>
+                                <option value="Pass-Fail">Pass-Fail</option>
+                                <option value="Dropdown">Dropdown</option>
                             </select>
                         </div>
                     </div>

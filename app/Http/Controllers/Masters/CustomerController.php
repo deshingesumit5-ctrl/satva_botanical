@@ -105,13 +105,7 @@ class CustomerController extends Controller
         $legacyGstin = $validated['gstin'] ?? null;
         unset($validated['gst_registrations']);
 
-        if (!empty($validated['state_id']) && empty($validated['state'])) {
-            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
-        }
-        $validated['gst_registered'] = $gstRegistered;
-        if (!empty($validated['pan'])) {
-            $validated['pan'] = strtoupper($validated['pan']);
-        }
+        $validated = $this->normalizeCustomerAttributes($validated, true);
 
         $customer = DB::transaction(function () use ($validated, $regRows, $gstRegistered, $legacyGstin) {
             $customer = Customer::create($validated);
@@ -195,12 +189,7 @@ class CustomerController extends Controller
         $legacyGstin = $validated['gstin'] ?? null;
         unset($validated['gst_registrations']);
 
-        if (!empty($validated['state_id']) && empty($validated['state'])) {
-            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
-        }
-        if (!empty($validated['pan'])) {
-            $validated['pan'] = strtoupper($validated['pan']);
-        }
+        $validated = $this->normalizeCustomerAttributes($validated, $gstRegistered);
 
         DB::transaction(function () use ($customer, $validated, $regRows, $gstRegistered, $legacyGstin) {
             $old = $customer->load('gstRegistrations')->toArray();
@@ -246,5 +235,27 @@ class CustomerController extends Controller
         AuditService::log('masters', $customer->code, 'status_change', ['status' => $old], ['status' => $customer->status], 'Toggled customer status');
 
         return redirect()->back()->with('success', "Customer '{$customer->name}' status updated to {$customer->status}.");
+    }
+
+    /**
+     * Normalize derived Customer attributes shared across create and update.
+     */
+    private function normalizeCustomerAttributes(array $validated, bool $gstRegistered): array
+    {
+        if (!empty($validated['state_id']) && empty($validated['state'])) {
+            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        }
+        $validated['gst_registered'] = $gstRegistered;
+        if (!empty($validated['pan'])) {
+            $validated['pan'] = strtoupper($validated['pan']);
+        }
+        if (array_key_exists('payment_terms_days', $validated) && $validated['payment_terms_days'] !== null && $validated['payment_terms_days'] !== '') {
+            $validated['payment_terms_days'] = (int) $validated['payment_terms_days'];
+            if (empty($validated['payment_terms'])) {
+                $validated['payment_terms'] = $validated['payment_terms_days'] . ' Days';
+            }
+        }
+
+        return $validated;
     }
 }

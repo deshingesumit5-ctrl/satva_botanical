@@ -366,7 +366,7 @@ class MaterialController extends Controller
 
     public function destroy(Material $material)
     {
-        if ($material->initial_stock_posted || $this->fkUsage->isInUse('materials', $material->id, 'id', [], ['material_audit_logs', 'material_initial_stocks'])) {
+        if ($material->initial_stock_posted || $this->fkUsage->isInUse('materials', $material->id, 'id', [], ['material_audit_logs', 'material_initial_stocks', 'material_warehouse'])) {
             $msg = 'This material has posted initial stock or operational references and cannot be deleted. Deactivate it instead.';
             if (request()->wantsJson()) {
                 return response()->json(['success' => false, 'message' => $msg], 422);

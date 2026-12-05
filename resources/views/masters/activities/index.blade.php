@@ -114,6 +114,19 @@
                             </select>
                         </div>
                     </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Default Duration</label>
+                            <input type="number" name="default_duration" class="form-control" min="1" placeholder="e.g. 30">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label required">Duration UOM</label>
+                            <select name="duration_uom" class="form-select" required>
+                                <option value="Minutes" selected>Minutes</option>
+                                <option value="Hours">Hours</option>
+                            </select>
+                        </div>
+                    </div>
                     <div class="mb-3">
                         <label class="form-label">Description / Instructions</label>
                         <textarea name="description" class="form-control" rows="3"

@@ -60,7 +60,7 @@
                                 <td class="fw-semibold text-dark">{{ $eq->name }}</td>
                                 <td><span class="badge bg-light text-dark border">{{ $eq->equipment_type }}</span></td>
                                 <td>{{ $eq->plant->name ?? '-' }}</td>
-                                <td>{{ $eq->capacity ? $eq->capacity . ' ' . $eq->capacity_uom : '-' }}</td>
+                                <td>{{ $eq->capacity ? $eq->capacity . ' ' . ($eq->capacity_uom ?: ($eq->capacityUom?->uom_code ?? '')) : '-' }}</td>
                                 <td>
                                     @if($eq->calibration_due_date)
                                         <span

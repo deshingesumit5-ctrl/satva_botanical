@@ -22,6 +22,7 @@
                         <div class="col-5 text-muted">Legal Name</div><div class="col-7 fw-semibold">{{ $company->company_name }}</div>
                         <div class="col-5 text-muted">Short Name</div><div class="col-7">{{ $company->short_name ?? '-' }}</div>
                         <div class="col-5 text-muted">PAN / CIN</div><div class="col-7">{{ $company->pan ?? '-' }} / {{ $company->cin_no ?? '-' }}</div>
+                        <div class="col-5 text-muted">Ayush / Drug License</div><div class="col-7">{{ $company->drug_license_no ?: '-' }}</div>
                         <div class="col-5 text-muted">Registered Address</div><div class="col-7">{{ $company->address ?? '-' }}, {{ $company->city }} {{ $company->stateMaster?->state_name }} {{ $company->pincode }}</div>
                         <div class="col-5 text-muted">Communication Address</div><div class="col-7">{{ $company->communication_address ?? '-' }}</div>
                         <div class="col-5 text-muted">Contact</div><div class="col-7">{{ $company->contact_person ?? '-' }} | {{ $company->contact_number ?? '-' }} | {{ $company->email ?? '-' }}</div>

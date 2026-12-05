@@ -7,6 +7,7 @@ use App\Models\Plant;
 use App\Models\StateMaster;
 use App\Services\AuditService;
 use App\Services\GstRegistrationManager;
+use App\Support\CodeGenerator;
 use Illuminate\Http\Request;
 
 class PlantController extends Controller
@@ -45,8 +46,12 @@ class PlantController extends Controller
             }
         }
 
+        if ($request->has('code')) {
+            $request->merge(['code' => trim((string) $request->input('code')) ?: null]);
+        }
+
         $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:plants,code',
+            'code' => 'nullable|string|max:30|unique:plants,code',
             'name' => 'required|string|max:100',
             'address' => 'nullable|string',
             'state_id' => 'nullable|exists:state_master,id',
@@ -55,6 +60,10 @@ class PlantController extends Controller
             'gstin' => 'nullable|string|max:15',
             'status' => 'required|in:Active,Inactive',
         ]);
+
+        if (empty($validated['code'])) {
+            $validated['code'] = CodeGenerator::next(Plant::class, 'code', 'PLT-');
+        }
 
         if (!empty($validated['gstin'])) {
             $validated['gstin'] = strtoupper(trim($validated['gstin']));

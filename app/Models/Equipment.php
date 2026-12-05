@@ -11,6 +11,11 @@ class Equipment extends Model
     protected $table = 'equipments';
     protected $guarded = [];
 
+    protected $appends = [
+        'equipment_type',
+        'calibration_due_date',
+    ];
+
     protected $casts = [
         'capacity' => 'decimal:2',
         'calibration_required' => 'boolean',
@@ -47,5 +52,15 @@ class Equipment extends Model
     public function setEquipmentTypeAttribute($value)
     {
         $this->attributes['category'] = $value;
+    }
+
+    public function getCalibrationDueDateAttribute()
+    {
+        return $this->next_calibration_date;
+    }
+
+    public function setCalibrationDueDateAttribute($value): void
+    {
+        $this->next_calibration_date = $value;
     }
 }

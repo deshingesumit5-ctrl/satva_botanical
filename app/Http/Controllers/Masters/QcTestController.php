@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\QcTest;
 use App\Models\Uom;
 use App\Services\AuditService;
+use App\Support\CodeGenerator;
 use Illuminate\Http\Request;
 
 class QcTestController extends Controller
@@ -40,29 +41,11 @@ class QcTestController extends Controller
 
     public function store(Request $request)
     {
-        if ($request->has('name') && !$request->has('test_name')) {
-            $request->merge(['test_name' => $request->name]);
-        }
-        if ($request->has('code') && !$request->has('test_code')) {
-            $request->merge(['test_code' => $request->code]);
-        }
-        if ($request->has('test_type') && !$request->has('test_category')) {
-            $request->merge(['test_category' => $request->test_type]);
-        }
-        if (!$request->filled('result_type')) {
-            $request->merge(['result_type' => 'Numeric']);
-        }
+        $validated = $this->validateQcTest($request, null);
 
-        $validated = $request->validate([
-            'test_code' => 'required|string|max:30|unique:qc_tests,test_code',
-            'test_name' => 'required|string|max:100',
-            'test_category' => 'nullable|string|max:50',
-            'test_method' => 'nullable|string|max:100',
-            'result_type' => 'required|in:Numeric,Text,Pass-Fail,Dropdown',
-            'uom' => 'nullable|string|max:30',
-            'description' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        if (empty($validated['test_code'])) {
+            $validated['test_code'] = CodeGenerator::next(QcTest::class, 'test_code', 'QC-');
+        }
 
         $qcTest = QcTest::create($validated);
         AuditService::log('masters', $qcTest->test_code, 'create', null, $qcTest->toArray(), 'Created QC test');
@@ -84,31 +67,52 @@ class QcTestController extends Controller
 
     public function update(Request $request, QcTest $qcTest)
     {
-        if ($request->has('name') && !$request->has('test_name')) {
-            $request->merge(['test_name' => $request->name]);
-        }
-        if ($request->has('test_type') && !$request->has('test_category')) {
-            $request->merge(['test_category' => $request->test_type]);
-        }
-        if (!$request->filled('result_type')) {
-            $request->merge(['result_type' => $qcTest->result_type ?? 'Numeric']);
-        }
-
-        $validated = $request->validate([
-            'test_name' => 'required|string|max:100',
-            'test_category' => 'nullable|string|max:50',
-            'test_method' => 'nullable|string|max:100',
-            'result_type' => 'required|in:Numeric,Text,Pass-Fail,Dropdown',
-            'uom' => 'nullable|string|max:30',
-            'description' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
+        $validated = $this->validateQcTest($request, $qcTest);
 
         $old = $qcTest->toArray();
         $qcTest->update($validated);
         AuditService::log('masters', $qcTest->test_code, 'update', $old, $qcTest->toArray(), 'Updated QC test');
 
         return redirect()->route('masters.qc-tests.index')->with('success', "QC Test '{$qcTest->test_name}' updated successfully.");
+    }
+
+    private function validateQcTest(Request $request, ?QcTest $existing): array
+    {
+        if ($request->has('name') && !$request->has('test_name')) {
+            $request->merge(['test_name' => $request->name]);
+        }
+        if ($existing === null && $request->has('code') && !$request->has('test_code')) {
+            $request->merge(['test_code' => $request->code]);
+        }
+        if ($request->has('test_code')) {
+            $request->merge(['test_code' => trim((string) $request->input('test_code')) ?: null]);
+        }
+        if ($request->has('test_type') && !$request->has('test_category')) {
+            $request->merge(['test_category' => $request->test_type]);
+        }
+        if (!$request->filled('result_type')) {
+            $request->merge(['result_type' => $existing?->result_type ?? 'Numeric']);
+        }
+        if (!$request->filled('status') && $existing === null) {
+            $request->merge(['status' => 'Active']);
+        }
+
+        $rules = [
+            'test_name' => 'required|string|max:100',
+            'test_category' => 'nullable|string|max:50',
+            'test_method' => 'nullable|string|max:100',
+            'result_type' => 'required|in:Numeric,Text,Pass-Fail,Dropdown',
+            'standard_min' => 'nullable|numeric',
+            'standard_max' => 'nullable|numeric',
+            'uom' => 'nullable|string|max:30',
+            'description' => 'nullable|string',
+            'status' => 'required|in:Active,Inactive',
+        ];
+        if ($existing === null) {
+            $rules['test_code'] = 'nullable|string|max:30|unique:qc_tests,test_code';
+        }
+
+        return $request->validate($rules);
     }
 
     public function destroy(QcTest $qcTest)

@@ -83,7 +83,14 @@
                             </select>
                         </div>
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label">Choice / Dropdown Options <span class="text-muted small">(comma-separated, if Choice)</span></label>
+                        <input type="text" name="options" class="form-control"
+                            value="{{ old('options', is_array($parameter->options) ? implode(', ', $parameter->options) : ($parameter->options ?? '')) }}"
+                            placeholder="e.g. Pass, Fail, Clear">
+                    </div>
                     <div class="form-check form-switch mb-4">
+                        <input type="hidden" name="is_mandatory" value="0">
                         <input class="form-check-input" type="checkbox" name="is_mandatory" value="1" id="isMand" {{ $parameter->is_mandatory ? 'checked' : '' }}>
                         <label class="form-check-label" for="isMand">Mandatory Logging in Execution</label>
                     </div>

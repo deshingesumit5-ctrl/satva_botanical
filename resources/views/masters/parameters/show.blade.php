@@ -28,6 +28,9 @@
                     <div class="col-md-4"><span class="text-muted d-block">Mandatory</span><span>{{ $parameter->is_mandatory ? 'Yes' : 'No' }}</span></div>
                     <div class="col-md-4"><span class="text-muted d-block">Standard Range</span><span>{{ ($parameter->min_value !== null || $parameter->max_value !== null) ? (($parameter->min_value ?? 0) . ' - ' . ($parameter->max_value ?? 0)) : '-' }}</span></div>
                     <div class="col-md-4"><span class="text-muted d-block">Target Value</span><span>{{ $parameter->target_value ?? '-' }}</span></div>
+                    @if(!empty($parameter->options))
+                        <div class="col-12"><span class="text-muted d-block">Options</span><div>{{ is_array($parameter->options) ? implode(', ', $parameter->options) : $parameter->options }}</div></div>
+                    @endif
                     @if($parameter->description)
                         <div class="col-12"><span class="text-muted d-block">Description</span><div>{{ $parameter->description }}</div></div>
                     @endif

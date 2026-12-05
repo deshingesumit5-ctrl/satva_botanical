@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Parameter;
 use App\Models\Uom;
 use App\Services\AuditService;
+use App\Support\CodeGenerator;
 use Illuminate\Http\Request;
 
 class ParameterController extends Controller
@@ -40,26 +41,10 @@ class ParameterController extends Controller
 
     public function store(Request $request)
     {
-        if ($request->has('default_uom') && !$request->has('uom')) {
-            $request->merge(['uom' => $request->default_uom]);
-        }
-        if ($request->parameter_type === 'Choice') {
-            $request->merge(['parameter_type' => 'Dropdown']);
-        }
+        $validated = $this->validateParameter($request, null);
 
-        $validated = $request->validate([
-            'code' => 'required|string|max:30|unique:parameters,code',
-            'name' => 'required|string|max:100',
-            'parameter_type' => 'required|in:Numeric,Text,Dropdown,Boolean',
-            'uom' => 'nullable|string|max:30',
-            'decimal_precision' => 'nullable|integer|min:0|max:4',
-            'description' => 'nullable|string',
-            'options' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
-
-        if (!empty($validated['options']) && is_string($validated['options'])) {
-            $validated['options'] = array_map('trim', explode(',', $validated['options']));
+        if (empty($validated['code'])) {
+            $validated['code'] = CodeGenerator::next(Parameter::class, 'code', 'PRM-');
         }
 
         $parameter = Parameter::create($validated);
@@ -82,32 +67,58 @@ class ParameterController extends Controller
 
     public function update(Request $request, Parameter $parameter)
     {
-        if ($request->has('default_uom') && !$request->has('uom')) {
-            $request->merge(['uom' => $request->default_uom]);
-        }
-        if ($request->parameter_type === 'Choice') {
-            $request->merge(['parameter_type' => 'Dropdown']);
-        }
-
-        $validated = $request->validate([
-            'name' => 'required|string|max:100',
-            'parameter_type' => 'required|in:Numeric,Text,Dropdown,Boolean',
-            'uom' => 'nullable|string|max:30',
-            'decimal_precision' => 'nullable|integer|min:0|max:4',
-            'description' => 'nullable|string',
-            'options' => 'nullable|string',
-            'status' => 'required|in:Active,Inactive',
-        ]);
-
-        if (!empty($validated['options']) && is_string($validated['options'])) {
-            $validated['options'] = array_map('trim', explode(',', $validated['options']));
-        }
+        $validated = $this->validateParameter($request, $parameter);
 
         $old = $parameter->toArray();
         $parameter->update($validated);
         AuditService::log('masters', $parameter->code, 'update', $old, $parameter->toArray(), 'Updated parameter');
 
         return redirect()->route('masters.parameters.index')->with('success', "Parameter '{$parameter->name}' updated successfully.");
+    }
+
+    private function validateParameter(Request $request, ?Parameter $existing): array
+    {
+        if ($request->has('default_uom') && !$request->has('uom')) {
+            $request->merge(['uom' => $request->default_uom]);
+        }
+        if ($request->parameter_type === 'Choice') {
+            $request->merge(['parameter_type' => 'Dropdown']);
+        }
+        if ($request->has('code')) {
+            $request->merge(['code' => trim((string) $request->input('code')) ?: null]);
+        }
+
+        $rules = [
+            'name'              => 'required|string|max:100',
+            'parameter_type'    => 'required|in:Numeric,Text,Dropdown,Boolean',
+            'uom'               => 'nullable|string|max:30',
+            'decimal_precision' => 'nullable|integer|min:0|max:4',
+            'min_value'         => 'nullable|numeric',
+            'max_value'         => 'nullable|numeric',
+            'target_value'      => 'nullable|string|max:100',
+            'is_mandatory'      => 'nullable|boolean',
+            'description'       => 'nullable|string',
+            'options'           => 'nullable|string',
+            'status'            => 'required|in:Active,Inactive',
+        ];
+        if ($existing === null) {
+            $rules['code'] = 'nullable|string|max:30|unique:parameters,code';
+        }
+
+        $validated = $request->validate($rules);
+
+        if (array_key_exists('options', $validated)) {
+            $rawOpts = trim((string) ($validated['options'] ?? ''));
+            $validated['options'] = $rawOpts !== ''
+                ? array_values(array_filter(array_map('trim', explode(',', $rawOpts)), fn ($v) => $v !== ''))
+                : null;
+        }
+
+        $validated['is_mandatory'] = $request->has('is_mandatory')
+            ? $request->boolean('is_mandatory')
+            : ($existing ? (bool) $existing->is_mandatory : false);
+
+        return $validated;
     }
 
     public function destroy(Parameter $parameter)
