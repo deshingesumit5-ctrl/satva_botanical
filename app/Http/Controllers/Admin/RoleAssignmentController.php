@@ -26,7 +26,7 @@ class RoleAssignmentController extends Controller
                 $q->whereLike('name', "%{$search}%")
                     ->orWhereLike('username', "%{$search}%")
                     ->orWhereLike('user_id', "%{$search}%")
-                    ->orWhereHas('employee', fn ($eq) => $eq->whereLike('employee_code', "%{$search}%")->orWhereLike('employee_name', "%{$search}%"));
+                    ->orWhereHas('employee', fn($eq) => $eq->whereLike('employee_code', "%{$search}%")->orWhereLike('employee_name', "%{$search}%"));
             });
         }
 
@@ -45,13 +45,13 @@ class RoleAssignmentController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'user_id'           => 'required|exists:users,id',
-            'role_id'           => 'required|exists:roles,id',
-            'effective_from'    => 'nullable|date',
-            'effective_to'      => 'nullable|date|after_or_equal:effective_from',
+            'user_id' => 'required|exists:users,id',
+            'role_id' => 'required|exists:roles,id',
+            'effective_from' => 'nullable|date',
+            'effective_to' => 'nullable|date|after_or_equal:effective_from',
             'assignment_status' => 'required|in:Active,Inactive',
-            'is_primary'        => 'nullable|boolean',
-            'remarks'           => 'nullable|string|max:500',
+            'is_primary' => 'nullable|boolean',
+            'remarks' => 'nullable|string|max:500',
         ]);
 
         $targetUser = User::with('role')->findOrFail($validated['user_id']);
@@ -70,7 +70,7 @@ class RoleAssignmentController extends Controller
         if ($targetUser->isSuperAdmin() && strtolower((string) $newRole->role_code) !== 'super_admin') {
             $otherSuperAdmins = User::where('id', '!=', $targetUser->id)
                 ->where('status', 'Active')
-                ->whereHas('role', fn ($q) => $q->where('role_code', 'super_admin')->where('status', 'Active'))
+                ->whereHas('role', fn($q) => $q->where('role_code', 'super_admin')->where('status', 'Active'))
                 ->count();
             if ($otherSuperAdmins === 0) {
                 return back()->with('error', 'Cannot change the role of the last active Super Admin.');
@@ -94,25 +94,25 @@ class RoleAssignmentController extends Controller
             }
 
             UserRoleMapping::create([
-                'user_id'           => $targetUser->id,
-                'role_id'           => $newRole->id,
-                'is_primary'        => $isPrimary,
-                'effective_from'    => !empty($validated['effective_from']) ? $validated['effective_from'] : now(),
-                'effective_to'      => $validated['effective_to'] ?? null,
+                'user_id' => $targetUser->id,
+                'role_id' => $newRole->id,
+                'is_primary' => $isPrimary,
+                'effective_from' => !empty($validated['effective_from']) ? $validated['effective_from'] : now(),
+                'effective_to' => $validated['effective_to'] ?? null,
                 'assignment_status' => $validated['assignment_status'],
-                'assigned_by'       => Auth::id(),
-                'assigned_at'       => now(),
-                'remarks'           => $validated['remarks'] ?? null,
+                'assigned_by' => Auth::id(),
+                'assigned_at' => now(),
+                'remarks' => $validated['remarks'] ?? null,
             ]);
 
             UserRoleAudit::create([
-                'user_id'     => $targetUser->id,
+                'user_id' => $targetUser->id,
                 'old_role_id' => $oldRoleId,
                 'new_role_id' => $newRole->id,
                 'action_type' => $oldRoleId ? 'Change' : 'Assign',
-                'changed_by'  => Auth::id(),
-                'changed_at'  => now(),
-                'remarks'     => $validated['remarks'] ?? "Assigned role {$newRole->role_name}",
+                'changed_by' => Auth::id(),
+                'changed_at' => now(),
+                'remarks' => $validated['remarks'] ?? "Assigned role {$newRole->role_name}",
             ]);
 
             AuditService::log(
