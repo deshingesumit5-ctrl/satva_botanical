@@ -45,9 +45,43 @@ class UomController extends Controller
 
         $uoms = $query->orderBy('uom_name')->paginate(15)->withQueryString();
 
+        $uomIds = $uoms->pluck('id')->all();
+        $fkBreakdowns = $this->fkUsage->getUsageBreakdownsForIds('uoms', $uomIds);
+        $codeKeys = collect($uoms->items())
+            ->map(fn ($u) => mb_strtolower(trim((string) $u->uom_code)))
+            ->filter(fn ($c) => $c !== '')
+            ->unique()
+            ->values()
+            ->all();
+
+        $usedParamCodes = [];
+        $usedQcCodes = [];
+        if ($codeKeys !== []) {
+            $usedParamCodes = array_flip(
+                DB::table('parameters')
+                    ->selectRaw('LOWER(TRIM(uom)) AS uom_key')
+                    ->whereNull('deleted_at')
+                    ->whereIn(DB::raw('LOWER(TRIM(uom))'), $codeKeys)
+                    ->distinct()
+                    ->pluck('uom_key')
+                    ->all()
+            );
+            $usedQcCodes = array_flip(
+                DB::table('qc_tests')
+                    ->selectRaw('LOWER(TRIM(uom)) AS uom_key')
+                    ->whereNull('deleted_at')
+                    ->whereIn(DB::raw('LOWER(TRIM(uom))'), $codeKeys)
+                    ->distinct()
+                    ->pluck('uom_key')
+                    ->all()
+            );
+        }
+
         $usedIds = [];
         foreach ($uoms as $uom) {
-            if ($this->isUomInUse($uom)) {
+            $codeLower = mb_strtolower(trim((string) $uom->uom_code));
+            if (!empty($fkBreakdowns[$uom->id])
+                || ($codeLower !== '' && (isset($usedParamCodes[$codeLower]) || isset($usedQcCodes[$codeLower])))) {
                 $usedIds[$uom->id] = true;
             }
         }

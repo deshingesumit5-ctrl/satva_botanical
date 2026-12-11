@@ -30,10 +30,7 @@ class StateMasterController extends Controller
 
         $states = $query->orderBy($sortBy, $sortDir)->orderBy('id')->paginate(15)->withQueryString();
 
-        $dependencyCounts = [];
-        foreach ($states as $st) {
-            $dependencyCounts[$st->id] = $this->getDependencySummary($st);
-        }
+        $dependencyCounts = $this->getDependencySummariesForStates($states);
 
         $stateTypes = StateMaster::STATE_TYPES;
 
@@ -333,6 +330,92 @@ class StateMasterController extends Controller
         }
 
         return $errors;
+    }
+
+    protected function getDependencySummariesForStates(iterable $states): array
+    {
+        $stateIds = [];
+        foreach ($states as $st) {
+            $stateIds[] = $st->id;
+        }
+        $stateIds = array_values(array_unique($stateIds));
+        if ($stateIds === []) {
+            return [];
+        }
+
+        $breakdowns = $this->fkUsage->getUsageBreakdownsForIds(
+            'state_master',
+            $stateIds,
+            'id',
+            ['state_master_audit']
+        );
+
+        $summaries = [];
+        foreach ($stateIds as $id) {
+            $bd = $breakdowns[$id] ?? [];
+            $summaries[$id] = [
+                'total'                => array_sum($bd),
+                'active_registrations' => 0,
+                'pending_documents'    => 0,
+                'breakdown'            => $bd,
+            ];
+        }
+
+        foreach (['company_gst_registrations', 'supplier_gst_registrations', 'customer_gst_registrations'] as $regTable) {
+            if (Schema::hasTable($regTable) && Schema::hasColumn($regTable, 'state_id')) {
+                $rows = DB::table($regTable)
+                    ->select('state_id')
+                    ->selectRaw('COUNT(*) AS cnt')
+                    ->whereIn('state_id', $stateIds)
+                    ->where('status', 'Active')
+                    ->groupBy('state_id')
+                    ->get();
+                foreach ($rows as $row) {
+                    if (isset($summaries[$row->state_id])) {
+                        $summaries[$row->state_id]['active_registrations'] += (int) $row->cnt;
+                    }
+                }
+            }
+        }
+
+        $stateIdSet = array_flip($stateIds);
+        foreach (['purchase_orders', 'purchase_invoices', 'sales_orders', 'sales_invoices'] as $docTable) {
+            if (!Schema::hasTable($docTable)) {
+                continue;
+            }
+            $stateCols = array_values(array_filter(
+                ['place_of_supply_state_id', 'company_state_id', 'party_state_id'],
+                fn ($col) => Schema::hasColumn($docTable, $col)
+            ));
+            if (empty($stateCols)) {
+                continue;
+            }
+            $q = DB::table($docTable)->select($stateCols);
+            if (Schema::hasColumn($docTable, 'status')) {
+                $q->whereNotIn('status', ['Cancelled', 'Closed', 'Paid']);
+            } elseif (Schema::hasColumn($docTable, 'payment_status')) {
+                $q->whereNotIn('payment_status', ['Paid']);
+            }
+            $q->where(function ($sub) use ($stateCols, $stateIds) {
+                foreach ($stateCols as $col) {
+                    $sub->orWhereIn($col, $stateIds);
+                }
+            });
+            foreach ($q->get() as $docRow) {
+                $matched = [];
+                foreach ($stateCols as $col) {
+                    $val = $docRow->{$col};
+                    if ($val !== null && isset($stateIdSet[$val])) {
+                        $matched[$val] = true;
+                    }
+                }
+                foreach (array_keys($matched) as $matchedStateId) {
+                    $summaries[$matchedStateId]['pending_documents']++;
+                }
+            }
+        }
+
+        return $summaries;
     }
 
     public function getDependencySummary(StateMaster $state): array

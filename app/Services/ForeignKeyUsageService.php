@@ -7,6 +7,12 @@ use Illuminate\Support\Facades\Schema;
 
 class ForeignKeyUsageService
 {
+    /** @var array<string, array<int, array{table: string, column: string}>> */
+    private array $fkCache = [];
+
+    /** @var array<string, bool> */
+    private array $deletedAtCache = [];
+
     /**
      * Inspect the database schema dynamically for all foreign keys referencing
      * the given table/column, plus optional extra non-FK usage checks.
@@ -25,7 +31,41 @@ class ForeignKeyUsageService
         array $extraChecks = [],
         array $ignoreTables = []
     ): array {
-        $usage = [];
+        $usage = $this->getUsageBreakdownsForIds($tableName, [$recordId], $referencedColumn, $ignoreTables)[$recordId] ?? [];
+
+        foreach ($extraChecks as $label => $callback) {
+            $count = (int) $callback($recordId);
+            if ($count > 0) {
+                $usage[$label] = ($usage[$label] ?? 0) + $count;
+            }
+        }
+
+        return $usage;
+    }
+
+    /**
+     * Batch foreign-key usage breakdown for many IDs with one grouped query per referencing table.
+     *
+     * @param  array<int, int|string>  $recordIds
+     * @param  array<int, string>  $ignoreTables
+     * @return array<int|string, array<string, int>>
+     */
+    public function getUsageBreakdownsForIds(
+        string $tableName,
+        array $recordIds,
+        string $referencedColumn = 'id',
+        array $ignoreTables = []
+    ): array {
+        $ids = array_values(array_unique(array_filter($recordIds, fn ($v) => $v !== null && $v !== '')));
+        if ($ids === []) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($ids as $id) {
+            $result[$id] = [];
+        }
+
         $fkColumns = $this->discoverReferencingForeignKeys($tableName, $referencedColumn);
 
         foreach ($fkColumns as $fk) {
@@ -36,32 +76,36 @@ class ForeignKeyUsageService
                 continue;
             }
 
-            // Exclude direct self-references to the same row ID
+            $query = DB::table($refTable)
+                ->select($refCol)
+                ->selectRaw('COUNT(*) AS usage_count')
+                ->whereIn($refCol, $ids);
+
             if ($refTable === $tableName) {
-                $query = DB::table($refTable)->where($refCol, $recordId)->where('id', '!=', $recordId);
-            } else {
-                $query = DB::table($refTable)->where($refCol, $recordId);
+                // Exclude direct self-references to the same row ID
+                $query->whereColumn('id', '!=', $refCol);
             }
 
-            if (Schema::hasColumn($refTable, 'deleted_at')) {
+            if ($this->hasDeletedAt($refTable)) {
                 $query->whereNull('deleted_at');
             }
 
-            $count = $query->count();
-            if ($count > 0) {
-                $label = ucwords(str_replace('_', ' ', $refTable)) . " ({$refCol})";
-                $usage[$label] = ($usage[$label] ?? 0) + $count;
+            $rows = $query->groupBy($refCol)->get();
+            if ($rows->isEmpty()) {
+                continue;
+            }
+
+            $label = ucwords(str_replace('_', ' ', $refTable)) . " ({$refCol})";
+            foreach ($rows as $row) {
+                $refVal = $row->{$refCol};
+                $cnt = (int) $row->usage_count;
+                if ($cnt > 0 && array_key_exists($refVal, $result)) {
+                    $result[$refVal][$label] = ($result[$refVal][$label] ?? 0) + $cnt;
+                }
             }
         }
 
-        foreach ($extraChecks as $label => $callback) {
-            $count = (int) $callback($recordId);
-            if ($count > 0) {
-                $usage[$label] = ($usage[$label] ?? 0) + $count;
-            }
-        }
-
-        return $usage;
+        return $result;
     }
 
     /**
@@ -91,6 +135,19 @@ class ForeignKeyUsageService
     }
 
     /**
+     * Check whether a table uses soft deletes, memoized per connection/table in this request.
+     */
+    private function hasDeletedAt(string $tableName): bool
+    {
+        $key = DB::getDriverName().'|'.(string) DB::getDatabaseName().'|'.$tableName;
+        if (!array_key_exists($key, $this->deletedAtCache)) {
+            $this->deletedAtCache[$key] = Schema::hasColumn($tableName, 'deleted_at');
+        }
+
+        return $this->deletedAtCache[$key];
+    }
+
+    /**
      * Discover all foreign key constraints in the current database schema
      * that point to $tableName.$referencedColumn.
      *
@@ -99,6 +156,12 @@ class ForeignKeyUsageService
     public function discoverReferencingForeignKeys(string $tableName, string $referencedColumn = 'id'): array
     {
         $driver = DB::getDriverName();
+        $dbKey = $driver === 'sqlite' ? 'sqlite' : (string) DB::getDatabaseName();
+        $cacheKey = "{$driver}|{$dbKey}|{$tableName}|{$referencedColumn}";
+
+        if (array_key_exists($cacheKey, $this->fkCache)) {
+            return $this->fkCache[$cacheKey];
+        }
 
         if ($driver === 'mysql' || $driver === 'mariadb') {
             $dbName = DB::getDatabaseName();
@@ -111,7 +174,7 @@ class ForeignKeyUsageService
                 [$dbName, $tableName, $referencedColumn]
             );
 
-            return array_map(fn($r) => [
+            return $this->fkCache[$cacheKey] = array_map(fn($r) => [
                 'table'  => $r->ref_table,
                 'column' => $r->ref_column,
             ], $rows);
@@ -134,7 +197,7 @@ class ForeignKeyUsageService
                 [$tableName, $referencedColumn]
             );
 
-            return array_map(fn($r) => [
+            return $this->fkCache[$cacheKey] = array_map(fn($r) => [
                 'table'  => $r->ref_table,
                 'column' => $r->ref_column,
             ], $rows);
@@ -155,9 +218,9 @@ class ForeignKeyUsageService
                 }
             }
 
-            return $results;
+            return $this->fkCache[$cacheKey] = $results;
         }
 
-        return [];
+        return $this->fkCache[$cacheKey] = [];
     }
 }

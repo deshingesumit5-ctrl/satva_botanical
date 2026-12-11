@@ -45,10 +45,12 @@ class MaterialCategoryController extends Controller
 
         $categories = $query->orderBy('name')->paginate(15)->withQueryString();
 
+        $catIds = $categories->pluck('id')->all();
+        $breakdowns = $this->fkUsage->getUsageBreakdownsForIds('material_categories', $catIds);
         $usedIds = [];
-        foreach ($categories as $cat) {
-            if ($this->fkUsage->isInUse('material_categories', $cat->id)) {
-                $usedIds[$cat->id] = true;
+        foreach ($breakdowns as $id => $usage) {
+            if (!empty($usage)) {
+                $usedIds[$id] = true;
             }
         }
 
