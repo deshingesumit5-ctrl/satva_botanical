@@ -45,4 +45,4 @@ RUN rm -rf .env public/storage \
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "PORT=${PORT:-8080}; printf 'Listen %s\\n' \"$PORT\" > /etc/apache2/ports.conf && sed -ri \"s/<VirtualHost \\*:[0-9]+>/<VirtualHost *:${PORT}>/\" /etc/apache2/sites-available/000-default.conf && php artisan config:clear && php artisan view:clear && php artisan migrate --force && exec apache2-foreground"]
+CMD ["sh", "-c", "PORT=${PORT:-8080}; printf 'Listen %s\\n' \"$PORT\" > /etc/apache2/ports.conf && sed -ri \"s/<VirtualHost \\*:[0-9]+>/<VirtualHost *:${PORT}>/\" /etc/apache2/sites-available/000-default.conf && php artisan config:clear && php artisan view:clear && php artisan migrate --force && chown -R www-data:www-data storage bootstrap/cache && exec apache2-foreground"]
