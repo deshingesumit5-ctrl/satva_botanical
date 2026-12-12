@@ -60,20 +60,20 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($stages as $idx => $stage)
+                        @forelse($stages as $idx => $stageRow)
                             <tr>
                                 <td>{{ $stages->firstItem() + $idx }}</td>
-                                <td class="fw-bold text-success">{{ $stage->stage_code }}</td>
-                                <td class="fw-semibold text-dark">{{ $stage->stage_name }}</td>
-                                <td><span class="badge bg-light text-dark border">{{ $stage->category }}</span></td>
+                                <td class="fw-bold text-success">{{ $stageRow->stage_code }}</td>
+                                <td class="fw-semibold text-dark">{{ $stageRow->stage_name }}</td>
+                                <td><span class="badge bg-light text-dark border">{{ $stageRow->category }}</span></td>
                                 <td>
-                                    @if($stage->parameters->count() > 0)
+                                    @if($stageRow->parameters->count() > 0)
                                         <div class="d-flex flex-wrap gap-1">
-                                            @foreach($stage->parameters->take(3) as $sp)
+                                            @foreach($stageRow->parameters->take(3) as $sp)
                                                 <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">{{ $sp->name }}</span>
                                             @endforeach
-                                            @if($stage->parameters->count() > 3)
-                                                <span class="badge bg-light text-muted border">+{{ $stage->parameters->count() - 3 }}</span>
+                                            @if($stageRow->parameters->count() > 3)
+                                                <span class="badge bg-light text-muted border">+{{ $stageRow->parameters->count() - 3 }}</span>
                                             @endif
                                         </div>
                                     @else
@@ -81,26 +81,26 @@
                                     @endif
                                 </td>
                                 <td>
-                                    @if($stage->qc_available)
+                                    @if($stageRow->qc_available)
                                         <span class="badge bg-warning-subtle text-warning border"><i class="bi bi-shield-check me-1"></i>Yes</span>
                                     @else
                                         <span class="text-muted small">No</span>
                                     @endif
                                 </td>
-                                <td><span class="small">{{ ($stage->allow_multiple_entry ?? true) ? 'Yes' : 'No' }}</span></td>
-                                <td><span class="small">{{ ($stage->equipment_mandatory ?? true) ? 'Yes' : 'No' }}</span></td>
+                                <td><span class="small">{{ ($stageRow->allow_multiple_entry ?? true) ? 'Yes' : 'No' }}</span></td>
+                                <td><span class="small">{{ ($stageRow->equipment_mandatory ?? true) ? 'Yes' : 'No' }}</span></td>
                                 <td>
-                                    <span class="badge-status badge-status-{{ strtolower($stage->status) }}">{{ $stage->status }}</span>
+                                    <span class="badge-status badge-status-{{ strtolower($stageRow->status) }}">{{ $stageRow->status }}</span>
                                 </td>
                                 <td class="text-end text-nowrap">
                                     <div class="d-inline-flex align-items-center justify-content-end gap-1">
-                                        <a href="{{ route('masters.stages.show', $stage) }}"
+                                        <a href="{{ route('masters.stages.show', $stageRow) }}"
                                             class="btn btn-sm btn-icon btn-outline-secondary" title="View"><i class="bi bi-eye"></i></a>
-                                        <a href="{{ route('masters.stages.edit', $stage) }}"
+                                        <a href="{{ route('masters.stages.edit', $stageRow) }}"
                                             class="btn btn-sm btn-icon btn-action-edit" title="Edit"><i class="bi bi-pencil"></i></a>
                                         <button type="button" class="btn btn-sm btn-icon btn-action-delete"
-                                            data-url="{{ route('masters.stages.destroy', $stage) }}"
-                                            data-name="{{ $stage->stage_name }}" title="Delete"><i
+                                            data-url="{{ route('masters.stages.destroy', $stageRow) }}"
+                                            data-name="{{ $stageRow->stage_name }}" title="Delete"><i
                                                 class="bi bi-trash"></i></button>
                                     </div>
                                 </td>
@@ -132,7 +132,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    @include('masters.stages._form')
+                    @include('masters.stages._form', ['stage' => null])
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -141,4 +141,24 @@
             </form>
         </div>
     </div>
+
+    <script>
+    (function () {
+        const addModal = document.getElementById('addStageModal');
+        if (!addModal || addModal.dataset.resetInit === '1') return;
+        addModal.dataset.resetInit = '1';
+        addModal.addEventListener('hidden.bs.modal', function () {
+            const form = addModal.querySelector('form');
+            if (!form) return;
+            form.reset();
+            if (typeof window.clearFormValidationErrors === 'function') {
+                window.clearFormValidationErrors(form);
+            }
+            const firstParamCb = form.querySelector('.stage-param-checkbox');
+            if (firstParamCb) {
+                firstParamCb.dispatchEvent(new Event('change'));
+            }
+        });
+    })();
+    </script>
 @endsection

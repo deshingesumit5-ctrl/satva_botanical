@@ -12,6 +12,7 @@ class Customer extends Model
 
     protected $casts = [
         'credit_limit' => 'decimal:2',
+        'opening_balance' => 'decimal:2',
         'gst_registered' => 'boolean',
         'payment_terms_days' => 'integer',
     ];

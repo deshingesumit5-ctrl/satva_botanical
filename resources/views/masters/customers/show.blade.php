@@ -27,6 +27,7 @@
                         <div class="col-6"><label class="text-muted small">Email</label><div class="fw-semibold">{{ $customer->email ?? '-' }}</div></div>
                         <div class="col-6"><label class="text-muted small">Payment Terms</label><div class="fw-semibold">{{ $customer->payment_terms_days ?? 30 }} Days</div></div>
                         <div class="col-6"><label class="text-muted small">Credit Limit</label><div class="fw-semibold text-success">₹{{ number_format($customer->credit_limit ?? 0, 2) }}</div></div>
+                        <div class="col-6"><label class="text-muted small">Opening Balance</label><div class="fw-semibold">₹{{ number_format((float) ($customer->opening_balance ?? 0), 2) }}</div></div>
                         <div class="col-6"><label class="text-muted small">PAN</label><div class="fw-semibold">{{ $customer->pan ?? '-' }}</div></div>
                     </div>
                 </div>
@@ -45,8 +46,9 @@
                         <p class="mb-2">{{ $customer->shipping_address ?? 'Same as billing address.' }}</p>
                     </div>
                     <div class="row g-2">
-                        <div class="col-6"><label class="text-muted small">City</label><div class="fw-semibold">{{ $customer->city ?? '-' }}</div></div>
-                        <div class="col-6"><label class="text-muted small">Address State</label><div class="fw-semibold">{{ $customer->stateMaster?->display_label ?? ($customer->state ?: '-') }}</div></div>
+                        <div class="col-4"><label class="text-muted small">City</label><div class="fw-semibold">{{ $customer->city ?? '-' }}</div></div>
+                        <div class="col-5"><label class="text-muted small">Address State</label><div class="fw-semibold">{{ $customer->stateMaster?->display_label ?? ($customer->state ?: '-') }}</div></div>
+                        <div class="col-3"><label class="text-muted small">State Code</label><div class="fw-semibold">{{ $customer->state_code ?: ($customer->stateMaster?->gst_state_code ?: '-') }}</div></div>
                     </div>
                 </div>
             </div>

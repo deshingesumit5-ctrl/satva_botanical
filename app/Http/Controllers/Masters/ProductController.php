@@ -8,6 +8,7 @@ use App\Http\Requests\Masters\UpdateProductRequest;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\StockLot;
+use App\Models\StorageLocation;
 use App\Models\Uom;
 use App\Models\Warehouse;
 use App\Services\AuditService;
@@ -64,13 +65,15 @@ class ProductController extends Controller
         $allUoms = Uom::dropdownOptions(false);
         $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
         $materialTypeWarehouseMap = $this->buildMaterialTypeWarehouseMap($warehouses);
+        $rackOptions = $this->getRackOptions();
 
         return view('masters.products.create', compact(
             'categories',
             'uoms',
             'allUoms',
             'warehouses',
-            'materialTypeWarehouseMap'
+            'materialTypeWarehouseMap',
+            'rackOptions'
         ));
     }
 
@@ -153,6 +156,7 @@ class ProductController extends Controller
         $openingLotNo = StockLot::where('product_id', $product->id)
             ->orderBy('id')
             ->value('lot_number');
+        $rackOptions = $this->getRackOptions();
 
         return view('masters.products.edit', compact(
             'product',
@@ -162,7 +166,8 @@ class ProductController extends Controller
             'warehouses',
             'materialTypeWarehouseMap',
             'currentStockQty',
-            'openingLotNo'
+            'openingLotNo',
+            'rackOptions'
         ));
     }
 
@@ -222,6 +227,28 @@ class ProductController extends Controller
         AuditService::log('masters', $product->product_code, 'status_change', ['status' => $old], ['status' => $product->status], 'Toggled product status');
 
         return redirect()->back()->with('success', "Product '{$product->name}' status updated to {$product->status}.");
+    }
+
+    /**
+     * Fetch active Rack locations from the Storage Locations master.
+     *
+     * @return \Illuminate\Support\Collection<int, StorageLocation>
+     */
+    protected function getRackOptions()
+    {
+        return StorageLocation::with(['warehouse', 'locationType'])
+            ->where('status', 'Active')
+            ->where(function ($q) {
+                $q->whereHas('locationType', function ($lt) {
+                    $lt->where('code', 'RACK')
+                       ->orWhere('name', 'like', '%Rack%');
+                })->orWhere(function ($r) {
+                    $r->whereNotNull('rack_no')->where('rack_no', '!=', '');
+                });
+            })
+            ->orderBy('warehouse_id')
+            ->orderBy('location_code')
+            ->get();
     }
 
     /**

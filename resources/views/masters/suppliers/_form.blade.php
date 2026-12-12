@@ -123,9 +123,9 @@
     </div>
 
     <div class="col-md-3 col-12">
-        <label class="form-label required">Primary Contact Person</label>
+        <label class="form-label">Primary Contact Person</label>
         <input type="text" name="contact_person" class="form-control @error('contact_person') is-invalid @enderror"
-            value="{{ old('contact_person', $isEdit ? $supplier->contact_person : '') }}" required placeholder="Contact Name">
+            value="{{ old('contact_person', $isEdit ? $supplier->contact_person : '') }}" placeholder="Contact Name">
         @error('contact_person')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 
@@ -240,10 +240,10 @@
                 <div class="fw-bold small text-muted mb-2">Registered Address</div>
                 <div class="row g-2">
                     <div class="col-12">
-                        <label class="form-label required small">Address Line 1</label>
+                        <label class="form-label small">Address Line 1</label>
                         <input type="text" name="registered_address[address_line_1]" id="regAddrLine1_{{ $uid }}"
                             class="form-control form-control-sm @error('address') is-invalid @enderror"
-                            value="{{ old('registered_address.address_line_1', old('address', $regAddr?->address_line_1 ?? ($isEdit ? $supplier->address : ''))) }}" required>
+                            value="{{ old('registered_address.address_line_1', old('address', $regAddr?->address_line_1 ?? ($isEdit ? $supplier->address : ''))) }}">
                         @error('address')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-6">

@@ -246,13 +246,6 @@
                 value="{{ $currentCessRate }}" placeholder="e.g. 1">
             @error('cess_rate')<div class="invalid-feedback">{{ $message }}</div>@enderror
         </div>
-
-        <div class="col-md-2 col-12" id="matGstEffFromWrap" style="{{ $currentGstApplicable ? '' : 'display:none;' }}">
-            <label class="form-label">GST Effective From</label>
-            <input type="date" name="gst_effective_from" class="form-control @error('gst_effective_from') is-invalid @enderror"
-                value="{{ old('gst_effective_from', $isEdit && $material->gst_effective_from ? $material->gst_effective_from->format('Y-m-d') : '') }}">
-            @error('gst_effective_from')<div class="invalid-feedback">{{ $message }}</div>@enderror
-        </div>
     </div>
 </div>
 
@@ -547,7 +540,6 @@
     const cessSel = document.getElementById('matCessApplicable');
     const cessRateWrap = document.getElementById('matCessRateWrap');
     const cessRateInp = document.getElementById('matCessRateInput');
-    const gstEffWrap = document.getElementById('matGstEffFromWrap');
 
     const shelfSel = document.getElementById('matShelfLifeApplicable');
     const shelfDaysWrap = document.getElementById('matShelfLifeDaysWrap');
@@ -566,7 +558,7 @@
     function syncGstUI() {
         if (!gstSel) return;
         const on = gstSel.value === '1';
-        [gstRateWrap, cessAppWrap, gstEffWrap].forEach(el => { if (el) el.style.display = on ? '' : 'none'; });
+        [gstRateWrap, cessAppWrap].forEach(el => { if (el) el.style.display = on ? '' : 'none'; });
         if (gstRateInp) gstRateInp.required = on;
         const cessOn = on && cessSel && cessSel.value === '1';
         if (cessRateWrap) cessRateWrap.style.display = cessOn ? '' : 'none';

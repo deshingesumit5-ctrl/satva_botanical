@@ -29,6 +29,8 @@ class UpdateProductRequest extends FormRequest
         }
         if (!$this->has('rack_number')) {
             $this->merge(['rack_number' => $product?->rack_number ?? '0']);
+        } else {
+            $this->merge(['rack_number' => trim((string) $this->input('rack_number'))]);
         }
         if (!$this->has('part_number')) {
             $this->merge(['part_number' => $product?->part_number ?? '0']);

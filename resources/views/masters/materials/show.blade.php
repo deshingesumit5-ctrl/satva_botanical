@@ -42,7 +42,6 @@
                         <div class="col-md-4"><label class="text-muted small">Fixed UOM</label><div class="fw-semibold">{{ $material->baseUom ? $material->baseUom->display_label : '-' }}</div></div>
                         <div class="col-md-4"><label class="text-muted small">HSN Code</label><div class="fw-semibold">{{ $material->hsn_code ?: '-' }}</div></div>
                         <div class="col-md-4"><label class="text-muted small">GST Applicable / Rate</label><div class="fw-semibold">{{ $material->gst_applicable ? ($material->gst_rate . '%') : 'No' }}@if($material->cess_applicable) (Cess: {{ $material->cess_rate }}%)@endif</div></div>
-                        <div class="col-md-4"><label class="text-muted small">GST Effective From</label><div class="fw-semibold">{{ $material->gst_effective_from?->format('d-m-Y') ?? '-' }}</div></div>
                         <div class="col-md-6"><label class="text-muted small">Description</label><div>{{ $material->description ?: '-' }}</div></div>
                         <div class="col-md-6"><label class="text-muted small">Specification</label><div>{{ $material->specification ?: '-' }}</div></div>
                     </div>

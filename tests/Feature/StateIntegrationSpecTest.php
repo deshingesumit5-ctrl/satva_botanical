@@ -127,6 +127,7 @@ class StateIntegrationSpecTest extends TestCase
         $custRes = $this->actingAs($this->admin)->post(route('masters.customers.store'), [
             'customer_code' => $custCode,
             'name' => 'Multi State Customer ' . uniqid(),
+            'mobile' => '9876543210',
             'state_id' => $ka->id, // Address state = 29 KA
             'status' => 'Active',
             'gst_registered' => 1,

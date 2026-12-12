@@ -4,6 +4,7 @@
 @php
     $allStates = $states ?? \App\Models\StateMaster::dropdownOptions($customer->state_id, true);
     $selectedAddrStateId = old('state_id', $customer->state_id ?? '');
+    $selectedAddrStateCode = old('state_code', optional($allStates->firstWhere('id', (int) $selectedAddrStateId))->gst_state_code ?? ($customer->state_code ?? ''));
     $isAddrSpecial = $selectedAddrStateId && ($allStates->firstWhere('id', (int) $selectedAddrStateId)?->state_type === 'SPECIAL_REFERENCE');
 @endphp
 <div class="container-fluid px-0">
@@ -37,9 +38,9 @@
                         <input type="text" name="contact_person" class="form-control" value="{{ old('contact_person', $customer->contact_person) }}">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label">Mobile Number</label>
+                        <label class="form-label required">Mobile Number</label>
                         <input type="text" name="mobile" class="form-control @error('mobile') is-invalid @enderror"
-                            value="{{ old('mobile', $customer->mobile) }}" placeholder="9876543210" maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric">
+                            value="{{ old('mobile', $customer->mobile) }}" required placeholder="9876543210" maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric">
                         @error('mobile')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-4">
@@ -49,19 +50,25 @@
                 </div>
 
                 <div class="row g-3 mb-3">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">Primary GSTIN (Default)</label>
                         <input type="text" class="form-control bg-light" value="{{ $customer->gstin ?: 'Not Registered' }}" readonly>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">PAN</label>
                         <input type="text" name="pan" class="form-control text-uppercase @error('pan') is-invalid @enderror"
                             value="{{ old('pan', $customer->pan) }}" placeholder="ABCDE1234F" maxlength="10" minlength="10" pattern="[A-Za-z0-9]{10}">
                         @error('pan')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         <label class="form-label">Credit Limit (INR)</label>
                         <input type="number" step="0.01" name="credit_limit" class="form-control" value="{{ old('credit_limit', $customer->credit_limit) }}">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Opening Balance (₹)</label>
+                        <input type="number" step="0.01" name="opening_balance" class="form-control @error('opening_balance') is-invalid @enderror"
+                            value="{{ old('opening_balance', number_format((float) ($customer->opening_balance ?? 0), 2, '.', '')) }}" placeholder="0.00">
+                        @error('opening_balance')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                 </div>
 
@@ -77,11 +84,11 @@
                 </div>
 
                 <div class="row g-3 mb-3">
-                    <div class="col-md-3">
+                    <div class="col-md-2">
                         <label class="form-label">City</label>
                         <input type="text" name="city" class="form-control" value="{{ old('city', $customer->city) }}">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-4">
                         <div class="d-flex justify-content-between align-items-center">
                             <label class="form-label mb-1">Address State</label>
                             <div class="form-check mb-1">
@@ -93,7 +100,7 @@
                         <select name="state_id" id="custEditAddrState" class="form-select @error('state_id') is-invalid @enderror">
                             <option value="">Select Address State</option>
                             @foreach($allStates as $st)
-                                <option value="{{ $st->id }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
+                                <option value="{{ $st->id }}" data-code="{{ $st->gst_state_code }}" data-special="{{ $st->state_type === 'SPECIAL_REFERENCE' ? '1' : '0' }}"
                                     {{ (string) $selectedAddrStateId === (string) $st->id ? 'selected' : '' }}>
                                     {{ $st->display_label }}@if($st->status !== 'Active') (Inactive)@endif
                                 </option>
@@ -101,11 +108,18 @@
                         </select>
                         @error('state_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-2">
+                        <label class="form-label">State Code</label>
+                        <input type="text" name="state_code" id="custEditAddrStateCode"
+                            class="form-control bg-light text-center @error('state_code') is-invalid @enderror"
+                            value="{{ $selectedAddrStateCode }}" readonly placeholder="Auto">
+                        @error('state_code')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-2">
                         <label class="form-label">Payment Terms (Days)</label>
                         <input type="number" name="payment_terms_days" class="form-control" value="{{ old('payment_terms_days', $customer->payment_terms_days) }}">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-2">
                         <label class="form-label required">Status</label>
                         <select name="status" class="form-select" data-keep-select="1" required>
                             <option value="Active" {{ old('status', $customer->status) === 'Active' ? 'selected' : '' }}>Active</option>
@@ -130,4 +144,10 @@
         </div>
     </div>
 </div>
+@include('masters.customers._state_code_script', [
+    'uid' => 'edit_' . $customer->id,
+    'selectId' => 'custEditAddrState',
+    'codeInputId' => 'custEditAddrStateCode',
+    'specialId' => 'custEditAddrSpecial',
+])
 @endsection

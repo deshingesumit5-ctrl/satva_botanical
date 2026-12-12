@@ -778,7 +778,7 @@ class SupplierController extends Controller
                 ['supplier_id' => $supplier->id, 'address_type' => 'Registered'],
                 [
                     'same_as_registered' => false,
-                    'address_line_1' => $regLine1 ?: '-',
+                    'address_line_1' => $regLine1 !== '' ? $regLine1 : null,
                     'address_line_2' => $reg['address_line_2'] ?? null,
                     'landmark' => $reg['landmark'] ?? $supplier->landmark,
                     'locality' => $reg['locality'] ?? null,
@@ -802,7 +802,7 @@ class SupplierController extends Controller
                     ['supplier_id' => $supplier->id, 'address_type' => 'Communication'],
                     [
                         'same_as_registered' => true,
-                        'address_line_1' => $regLine1 ?: '-',
+                        'address_line_1' => $regLine1 !== '' ? $regLine1 : null,
                         'address_line_2' => $reg['address_line_2'] ?? null,
                         'landmark' => $reg['landmark'] ?? $supplier->landmark,
                         'locality' => $reg['locality'] ?? null,

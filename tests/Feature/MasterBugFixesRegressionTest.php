@@ -38,6 +38,7 @@ class MasterBugFixesRegressionTest extends TestCase
         $createRes = $this->actingAs($this->admin)->post(route('masters.customers.store'), [
             'customer_code'      => 'CUST-REG-01',
             'name'               => 'Regression Buyer Co',
+            'mobile'             => '9876543210',
             'state_id'           => $state?->id,
             'payment_terms_days' => 30,
             'status'             => 'Active',
@@ -49,6 +50,7 @@ class MasterBugFixesRegressionTest extends TestCase
 
         $editRes = $this->actingAs($this->admin)->put(route('masters.customers.update', $customer), [
             'name'               => 'Regression Buyer Updated',
+            'mobile'             => '9876543211',
             'state_id'           => $state?->id,
             'payment_terms_days' => 45,
             'status'             => 'Active',

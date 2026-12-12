@@ -47,13 +47,17 @@ class CustomerController extends Controller
     public function create()
     {
         $states = StateMaster::dropdownOptions(null, true);
-        return view('masters.customers.create', compact('states'));
+        $nextCode = $this->generateNextCustomerCode();
+        return view('masters.customers.create', compact('states', 'nextCode'));
     }
 
     public function store(Request $request)
     {
         if ($request->has('customer_code') && !$request->has('code')) {
             $request->merge(['code' => $request->input('customer_code')]);
+        }
+        if ($request->has('code')) {
+            $request->merge(['code' => strtoupper(trim((string) $request->input('code'))) ?: null]);
         }
         if (!$request->filled('state_id') && $request->filled('state')) {
             $resolved = GstRegistrationManager::resolveStateId(null, $request->input('state'));
@@ -64,18 +68,22 @@ class CustomerController extends Controller
         if ($request->filled('gstin')) {
             $request->merge(['gstin' => strtoupper(trim((string) $request->input('gstin')))]);
         }
+        if (!$request->has('opening_balance') || $request->input('opening_balance') === '' || $request->input('opening_balance') === null) {
+            $request->merge(['opening_balance' => 0]);
+        }
 
         $validator = Validator::make($request->all(), [
-            'code' => 'required|string|max:30|unique:customers,code',
+            'code' => 'nullable|string|max:30|unique:customers,code',
             'name' => 'required|string|max:150',
             'contact_person' => 'nullable|string|max:100',
-            'mobile' => 'nullable|digits:10',
+            'mobile' => 'required|digits:10',
             'email' => 'nullable|email|max:100',
             'billing_address' => 'nullable|string',
             'shipping_address' => 'nullable|string',
             'city' => 'nullable|string|max:100',
             'state' => 'nullable|string|max:100',
             'state_id' => 'nullable|exists:state_master,id',
+            'state_code' => 'nullable|string|max:10',
             'gstin' => ['nullable', 'string', 'size:15', 'regex:' . GstinValidator::GSTIN_REGEX],
             'gst_registered' => 'nullable|boolean',
             'gst_registrations' => 'nullable|array',
@@ -89,6 +97,7 @@ class CustomerController extends Controller
             'payment_terms' => 'nullable|string|max:100',
             'payment_terms_days' => 'nullable|integer|min:0',
             'credit_limit' => 'nullable|numeric|min:0',
+            'opening_balance' => ['nullable', 'numeric', 'regex:/^-?\d+(\.\d{1,2})?$/'],
             'status' => 'required|in:Active,Inactive',
         ]);
 
@@ -105,9 +114,12 @@ class CustomerController extends Controller
         $legacyGstin = $validated['gstin'] ?? null;
         unset($validated['gst_registrations']);
 
-        $validated = $this->normalizeCustomerAttributes($validated, true);
+        $validated = $this->normalizeCustomerAttributes($validated, true, true);
 
         $customer = DB::transaction(function () use ($validated, $regRows, $gstRegistered, $legacyGstin) {
+            if (empty($validated['code'])) {
+                $validated['code'] = $this->generateNextCustomerCode();
+            }
             $customer = Customer::create($validated);
             GstRegistrationManager::sync(
                 $customer,
@@ -149,17 +161,21 @@ class CustomerController extends Controller
         if ($request->filled('gstin')) {
             $request->merge(['gstin' => strtoupper(trim((string) $request->input('gstin')))]);
         }
+        if ($request->has('opening_balance') && ($request->input('opening_balance') === '' || $request->input('opening_balance') === null)) {
+            $request->merge(['opening_balance' => 0]);
+        }
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:150',
             'contact_person' => 'nullable|string|max:100',
-            'mobile' => 'nullable|digits:10',
+            'mobile' => 'required|digits:10',
             'email' => 'nullable|email|max:100',
             'billing_address' => 'nullable|string',
             'shipping_address' => 'nullable|string',
             'city' => 'nullable|string|max:100',
             'state' => 'nullable|string|max:100',
             'state_id' => 'nullable|exists:state_master,id',
+            'state_code' => 'nullable|string|max:10',
             'gstin' => ['nullable', 'string', 'size:15', 'regex:' . GstinValidator::GSTIN_REGEX],
             'gst_registered' => 'nullable|boolean',
             'gst_registrations' => 'nullable|array',
@@ -173,6 +189,7 @@ class CustomerController extends Controller
             'payment_terms' => 'nullable|string|max:100',
             'payment_terms_days' => 'nullable|integer|min:0',
             'credit_limit' => 'nullable|numeric|min:0',
+            'opening_balance' => ['nullable', 'numeric', 'regex:/^-?\d+(\.\d{1,2})?$/'],
             'status' => 'required|in:Active,Inactive',
         ]);
 
@@ -240,11 +257,26 @@ class CustomerController extends Controller
     /**
      * Normalize derived Customer attributes shared across create and update.
      */
-    private function normalizeCustomerAttributes(array $validated, bool $gstRegistered): array
+    private function normalizeCustomerAttributes(array $validated, bool $gstRegistered, bool $isCreate = false): array
     {
-        if (!empty($validated['state_id']) && empty($validated['state'])) {
-            $validated['state'] = StateMaster::where('id', $validated['state_id'])->value('state_name');
+        if (!empty($validated['state_id'])) {
+            $stateMaster = StateMaster::find($validated['state_id']);
+            if ($stateMaster) {
+                if (empty($validated['state'])) {
+                    $validated['state'] = $stateMaster->state_name;
+                }
+                $validated['state_code'] = $stateMaster->gst_state_code;
+            }
+        } elseif (array_key_exists('state_id', $validated)) {
+            $validated['state_code'] = null;
         }
+
+        if ($isCreate || array_key_exists('opening_balance', $validated)) {
+            $validated['opening_balance'] = isset($validated['opening_balance']) && $validated['opening_balance'] !== ''
+                ? round((float) $validated['opening_balance'], 2)
+                : 0.00;
+        }
+
         $validated['gst_registered'] = $gstRegistered;
         if (!empty($validated['pan'])) {
             $validated['pan'] = strtoupper($validated['pan']);
@@ -257,5 +289,22 @@ class CustomerController extends Controller
         }
 
         return $validated;
+    }
+
+    protected function generateNextCustomerCode(): string
+    {
+        $existingCodes = Customer::withTrashed()
+            ->pluck('code')
+            ->map(fn ($code) => strtoupper((string) $code))
+            ->flip()
+            ->all();
+
+        $number = 1;
+        do {
+            $candidate = 'CUST-' . str_pad((string) $number, 4, '0', STR_PAD_LEFT);
+            $number++;
+        } while (isset($existingCodes[$candidate]));
+
+        return $candidate;
     }
 }

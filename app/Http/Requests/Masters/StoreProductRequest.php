@@ -33,6 +33,8 @@ class StoreProductRequest extends FormRequest
         }
         if (!$this->has('rack_number')) {
             $this->merge(['rack_number' => '0']);
+        } else {
+            $this->merge(['rack_number' => trim((string) $this->input('rack_number'))]);
         }
         if (!$this->has('part_number') || trim((string) $this->input('part_number')) === '') {
             $this->merge(['part_number' => '0']);

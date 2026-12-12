@@ -6,6 +6,9 @@
     $currentGst = old('gst_rate', $isEdit && $product->gst_rate !== null ? (string) (int) $product->gst_rate : '');
     $gstOptions = ['0', '5', '12', '18', '28'];
     $moreOptionsId = 'productMoreOptions_' . ($isEdit ? $product->id : 'create');
+    $rackList = $rackOptions ?? collect();
+    $currentRack = trim((string) old('rack_number', $isEdit ? ($product->rack_number ?? '') : ''));
+    $rackMatched = $currentRack !== '' && $rackList->contains(fn ($r) => (string) $r->location_code === $currentRack);
 @endphp
 
 <div class="row g-3">
@@ -169,8 +172,23 @@
     <!-- Row 4 -->
     <div class="col-md-3 col-12">
         <label class="form-label required">Rack Number</label>
-        <input type="text" name="rack_number" class="form-control @error('rack_number') is-invalid @enderror"
-            value="{{ old('rack_number', $isEdit ? ($product->rack_number ?? '0') : '0') }}" required placeholder="0">
+        <select name="rack_number" id="productRackNumberSelect" class="form-select @error('rack_number') is-invalid @enderror" data-searchable="1" required>
+            <option value="">Select Rack Number</option>
+            @foreach($rackList as $rackLoc)
+                @php
+                    $rackLabel = $rackLoc->location_code
+                        . ($rackLoc->rack_no ? ' (' . $rackLoc->rack_no . ')' : '')
+                        . ' — ' . $rackLoc->name
+                        . ($rackLoc->warehouse ? ' [' . $rackLoc->warehouse->name . ']' : '');
+                @endphp
+                <option value="{{ $rackLoc->location_code }}" {{ $currentRack === (string) $rackLoc->location_code ? 'selected' : '' }}>
+                    {{ $rackLabel }}
+                </option>
+            @endforeach
+            @if($currentRack !== '' && !$rackMatched)
+                <option value="{{ $currentRack }}" selected>{{ $currentRack === '0' ? '0 (Legacy / Unassigned)' : $currentRack . ' (Legacy)' }}</option>
+            @endif
+        </select>
         @error('rack_number')<div class="invalid-feedback">{{ $message }}</div>@enderror
     </div>
 

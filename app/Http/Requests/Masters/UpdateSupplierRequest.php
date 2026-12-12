@@ -74,7 +74,7 @@ class UpdateSupplierRequest extends FormRequest
             'display_name'     => 'nullable|string|max:150',
             'supplier_type'    => 'nullable|string|max:60',
             'business_type'    => 'nullable|string|max:80',
-            'contact_person'   => ($isFullForm ? 'required' : 'sometimes|required') . '|string|max:100',
+            'contact_person'   => 'nullable|string|max:100',
             'designation'      => 'nullable|string|max:100',
             'mobile'           => ($isFullForm ? 'required' : 'sometimes|required') . '|digits:10',
             'alternate_mobile' => 'nullable|digits:10',
@@ -83,7 +83,7 @@ class UpdateSupplierRequest extends FormRequest
             'website'          => 'nullable|url|max:255',
             'state_id'         => ($isFullForm ? 'required_without:state|nullable' : 'nullable') . '|exists:state_master,id',
             'state'            => 'nullable|string|max:100',
-            'address'          => ($isFullForm ? 'required' : 'sometimes|required') . '|string',
+            'address'          => 'nullable|string',
             'landmark'         => 'nullable|string',
             'products'         => [$isFullForm ? 'required' : 'sometimes', 'array', 'min:1'],
             'products.*'       => [

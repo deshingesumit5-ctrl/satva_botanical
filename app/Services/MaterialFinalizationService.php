@@ -203,7 +203,6 @@ class MaterialFinalizationService
                 'gst_rate'                          => $gstRate,
                 'cess_applicable'                   => $cessApplicable,
                 'cess_rate'                         => $cessRate,
-                'gst_effective_from'                => $gstApplicable ? ($data['gst_effective_from'] ?? $locked->gst_effective_from) : null,
                 'min_stock'                         => $data['min_stock'] ?? $locked->min_stock ?? 0,
                 'reorder_level'                     => $data['reorder_level'] ?? $locked->reorder_level ?? 0,
                 'max_stock_level'                   => $data['max_stock_level'] ?? $locked->max_stock_level,
@@ -308,7 +307,6 @@ class MaterialFinalizationService
             'gst_rate'                          => $gstRate,
             'cess_applicable'                   => $cessApplicable,
             'cess_rate'                         => $cessRate,
-            'gst_effective_from'                => $gstApplicable ? ($data['gst_effective_from'] ?? null) : null,
             'min_stock'                         => $data['min_stock'] ?? 0,
             'reorder_level'                     => $data['reorder_level'] ?? 0,
             'max_stock_level'                   => $data['max_stock_level'] ?? null,
@@ -624,7 +622,7 @@ class MaterialFinalizationService
             'purchase_applicable', 'production_consumption_applicable', 'production_output_applicable',
             'inventory_applicable', 'sales_applicable', 'reusable_recoverable', 'qc_required',
             'shelf_life_applicable', 'shelf_life_days', 'storage_condition', 'hsn_code',
-            'gst_applicable', 'gst_rate', 'cess_applicable', 'cess_rate', 'gst_effective_from',
+            'gst_applicable', 'gst_rate', 'cess_applicable', 'cess_rate',
             'min_stock', 'reorder_level', 'max_stock_level', 'remarks', 'status', 'material_status',
         ];
         foreach ($tracked as $field) {

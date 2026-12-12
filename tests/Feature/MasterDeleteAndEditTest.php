@@ -290,6 +290,7 @@ class MasterDeleteAndEditTest extends TestCase
         $resEdit = $this->actingAs($this->admin)->put(route('masters.customers.update', $cust), [
             'name' => $newName,
             'contact_person' => 'Priya Patel',
+            'mobile' => '9876543210',
             'status' => 'Active',
         ]);
         $resEdit->assertRedirect();
