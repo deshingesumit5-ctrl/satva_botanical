@@ -1205,7 +1205,6 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/masters/companies') ||
         path.startsWith('/masters/customers') ||
         path.startsWith('/masters/suppliers') ||
-        path.startsWith('/masters/products') ||
         path.startsWith('/masters/materials') ||
         path.startsWith('/masters/warehouses') ||
         path.startsWith('/masters/location-structures') ||
@@ -1213,6 +1212,10 @@ window.resolveModalSizeClasses = function (rawUrl) {
         path.startsWith('/inventory/transfers')
     ) {
         return ['modal-xl', 'sattva-modal-xl'];
+    }
+
+    if (path.startsWith('/masters/products')) {
+        return ['modal-xl', 'sattva-modal-xl', 'product-master-modal'];
     }
 
     if (
@@ -1466,14 +1469,24 @@ window.submitModalFormAjax = async function (form) {
     delete form.dataset.editConfirmed;
     delete form.dataset.skipConfirm;
 
+    const isSaveAndNew = form.dataset.saveAndNew === '1';
+    const saveAndNewReloadUrl = form.dataset.saveAndNewUrl || '';
+    delete form.dataset.saveAndNew;
+
     window.clearFormValidationErrors(form);
 
     const modalEl = form.closest('.modal');
+    const modalFooter = modalEl?.querySelector('.modal-footer');
     const submitBtn = modalEl?.querySelector('#sattvaDynamicFormModalSubmitBtn, .modal-footer button[type="submit"], .modal-footer .btn-save, .modal-footer .btn-primary-sattva');
-    const originalBtnHtml = submitBtn ? submitBtn.innerHTML : null;
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+    const saveAndNewBtn = modalFooter?.querySelector('[data-save-and-new-btn="1"]');
+    const extraBtns = modalFooter ? Array.from(modalFooter.querySelectorAll('.sattva-dynamic-extra-btn')) : [];
+    const activeSpinnerBtn = (isSaveAndNew && saveAndNewBtn) ? saveAndNewBtn : submitBtn;
+    const originalBtnHtml = activeSpinnerBtn ? activeSpinnerBtn.innerHTML : null;
+
+    if (submitBtn) submitBtn.disabled = true;
+    extraBtns.forEach(btn => { btn.disabled = true; });
+    if (activeSpinnerBtn) {
+        activeSpinnerBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
     }
 
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
@@ -1537,6 +1550,16 @@ window.submitModalFormAjax = async function (form) {
             return;
         }
 
+        if (isSaveAndNew && modalEl) {
+            window.showSattvaToast(data.message || 'Saved successfully.', 'success');
+            await window.refreshCurrentListView(data.redirect);
+            const reloadUrl = saveAndNewReloadUrl || data.redirect;
+            if (reloadUrl) {
+                await window.openUrlInFormModal(reloadUrl);
+            }
+            return;
+        }
+
         // Success: close modal, show toast, refresh list
         if (modalEl) {
             const bsModal = bootstrap.Modal.getInstance(modalEl);
@@ -1548,10 +1571,11 @@ window.submitModalFormAjax = async function (form) {
     } catch (error) {
         window.renderFormValidationErrors(form, {}, 'Network error. Please try again.');
     } finally {
-        if (submitBtn && originalBtnHtml !== null) {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = originalBtnHtml;
+        if (activeSpinnerBtn && originalBtnHtml !== null) {
+            activeSpinnerBtn.innerHTML = originalBtnHtml;
         }
+        if (submitBtn) submitBtn.disabled = false;
+        extraBtns.forEach(btn => { btn.disabled = false; });
     }
 };
 
@@ -1603,9 +1627,10 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
 
     const actionScope = lastBar || form;
     const innerSubmitBtn = actionScope.querySelector('button[data-primary-submit="1"]')
-        || (lastBar ? lastBar.querySelector('button[type="submit"]:not([data-draft-btn]), button.btn-primary-sattva:not([data-draft-btn])') : null)
-        || form.querySelector('button[type="submit"]:not([data-draft-btn])');
+        || (lastBar ? lastBar.querySelector('button[type="submit"]:not([data-draft-btn]):not([data-save-and-new-btn]), button.btn-primary-sattva:not([data-draft-btn]):not([data-save-and-new-btn])') : null)
+        || form.querySelector('button[type="submit"]:not([data-draft-btn]):not([data-save-and-new-btn])');
     const innerDraftBtn = actionScope.querySelector('button[data-draft-btn="1"]');
+    const innerSaveAndNewBtn = actionScope.querySelector('button[data-save-and-new-btn="1"]');
 
     const submitLabel = innerSubmitBtn ? innerSubmitBtn.textContent.trim() : (isEdit ? 'Save Changes' : 'Save');
     const submitActionName = innerSubmitBtn?.getAttribute('name') || '';
@@ -1615,6 +1640,10 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
     const draftHtml = innerDraftBtn ? innerDraftBtn.innerHTML : '';
     const draftActionName = innerDraftBtn?.getAttribute('name') || '';
     const draftActionValue = innerDraftBtn?.getAttribute('value') || '';
+
+    const saveAndNewHtml = innerSaveAndNewBtn ? innerSaveAndNewBtn.innerHTML : '';
+    const saveAndNewActionName = innerSaveAndNewBtn?.getAttribute('name') || '';
+    const saveAndNewActionValue = innerSaveAndNewBtn?.getAttribute('value') || 'save_and_new';
 
     if (lastBar) {
         lastBar.remove();
@@ -1629,6 +1658,7 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
         : [];
 
     bodyEl.innerHTML = '';
+    bodyEl.scrollTop = 0;
     bodyEl.appendChild(form);
 
     if (inlineScripts.length) {
@@ -1678,6 +1708,7 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
         draftBtnClone.onclick = function () {
             const activeForm = bodyEl.querySelector('form');
             if (!activeForm) return;
+            delete activeForm.dataset.saveAndNew;
             if (draftActionName) {
                 setFormHiddenField(activeForm, draftActionName, draftActionValue);
             } else {
@@ -1693,12 +1724,41 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
         modalFooter.insertBefore(draftBtnClone, submitBtn);
     }
 
+    if (innerSaveAndNewBtn && modalFooter && submitBtn) {
+        const saveNewBtnClone = document.createElement('button');
+        saveNewBtnClone.type = 'button';
+        saveNewBtnClone.dataset.saveAndNewBtn = '1';
+        saveNewBtnClone.className = 'btn btn-outline-success sattva-dynamic-extra-btn';
+        saveNewBtnClone.style.height = '42px';
+        saveNewBtnClone.style.borderRadius = '12px';
+        saveNewBtnClone.style.fontWeight = '600';
+        saveNewBtnClone.innerHTML = saveAndNewHtml;
+        saveNewBtnClone.onclick = function () {
+            const activeForm = bodyEl.querySelector('form');
+            if (!activeForm) return;
+            if (saveAndNewActionName) {
+                setFormHiddenField(activeForm, saveAndNewActionName, saveAndNewActionValue);
+            } else {
+                setFormHiddenField(activeForm, 'save_action', 'save_and_new');
+            }
+            activeForm.dataset.skipConfirm = '1';
+            if (typeof activeForm.reportValidity === 'function' && !activeForm.reportValidity()) {
+                return;
+            }
+            activeForm.dataset.saveAndNew = '1';
+            activeForm.dataset.saveAndNewUrl = url;
+            window.submitModalFormAjax(activeForm);
+        };
+        modalFooter.insertBefore(saveNewBtnClone, submitBtn);
+    }
+
     if (submitBtn) {
         submitBtn.classList.remove('d-none');
         submitBtn.textContent = submitLabel || 'Save';
         submitBtn.onclick = function () {
             const activeForm = bodyEl.querySelector('form');
             if (!activeForm) return;
+            delete activeForm.dataset.saveAndNew;
             if (submitActionName) {
                 setFormHiddenField(activeForm, submitActionName, submitActionValue);
             } else {
@@ -1743,7 +1803,7 @@ window.openUrlInFormModal = async function (url) {
     const modalFooter = document.getElementById('sattvaDynamicFormModalFooter');
 
     // Configure modal size
-    dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl');
+    dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl', 'product-master-modal');
     window.resolveModalSizeClasses(url).forEach(cls => dialogEl.classList.add(cls));
 
     if (modalFooter) {
@@ -1900,7 +1960,7 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
     const dialogEl = modalEl.querySelector('.modal-dialog');
     const titleEl = document.getElementById('sattvaDynamicFormModalTitle');
 
-    dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl');
+    dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl', 'product-master-modal');
     window.resolveModalSizeClasses(currentPath).forEach(cls => dialogEl.classList.add(cls));
 
     const pageTitle = mainContent.querySelector('.page-title, h2, h1')?.textContent?.trim() || 'Form';

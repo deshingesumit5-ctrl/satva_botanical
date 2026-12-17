@@ -18,7 +18,8 @@
 
                 <div class="d-flex justify-content-end gap-2 mt-4">
                     <a href="{{ route('masters.products.index') }}" class="btn btn-light">Cancel</a>
-                    <button type="button" class="btn btn-primary-sattva" onclick="confirmEdit('Do you want to update this Product?', this.closest('form'))">Save Changes</button>
+                    <button type="button" class="btn btn-primary-sattva" data-primary-submit="1"
+                        onclick="confirmEdit('Do you want to update this Product?', this.closest('form'))">Save Changes</button>
                 </div>
             </form>
         </div>

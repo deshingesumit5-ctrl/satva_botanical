@@ -930,3 +930,277 @@ table.table td .d-inline-flex .btn-sm {
     cursor: pointer;
     flex: 1 1 auto;
 }
+
+/* --- Product Master 7-Card Layout & Modal Sizing --- */
+@media (min-width: 1200px) {
+    .modal-dialog.sattva-modal-xl.product-master-modal,
+    .modal-dialog.sattva-modal-xl:has(.product-master-form) {
+        max-width: 1220px !important;
+    }
+}
+
+.product-master-form .pm-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    background: #ffffff;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.product-master-form .pm-card-header {
+    background: #ecfdf5;
+    border-bottom: 1px solid #d1fae5;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.product-master-form .pm-card-icon {
+    color: #059669;
+    font-size: 16px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.product-master-form .pm-card-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.01em;
+}
+
+.product-master-form .pm-card-body {
+    padding: 16px;
+    flex: 1 1 auto;
+}
+
+.product-master-form .pm-hint {
+    font-size: 10.5px;
+}
+
+.product-master-form textarea.form-control {
+    min-height: 76px !important;
+}
+
+.product-master-form .pm-status-select-wrap {
+    position: relative;
+}
+
+.product-master-form .pm-status-dot {
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.product-master-form .pm-status-dot.is-active {
+    background-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16);
+}
+
+.product-master-form .pm-status-dot.is-inactive {
+    background-color: #ef4444;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+}
+
+.product-master-form .pm-status-select {
+    padding-left: 30px !important;
+}
+
+.product-master-form .pm-unit-group .input-group-text {
+    background-color: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    height: 44px;
+    border-radius: 12px;
+    padding: 0 11px;
+}
+
+.product-master-form .pm-unit-group.input-group-sm .input-group-text {
+    height: 36px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    padding: 0 8px;
+}
+
+.product-master-form .pm-unit-group > .input-group-text:first-child,
+.product-master-form .pm-unit-group > .form-control:first-child {
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+
+.product-master-form .pm-unit-group > .form-control:last-child,
+.product-master-form .pm-unit-group > .input-group-text:last-child {
+    border-top-left-radius: 0 !important;
+    border-bottom-left-radius: 0 !important;
+}
+
+.product-master-form .pm-unit-group > .input-group-text + .form-control {
+    border-left: 0 !important;
+}
+
+.product-master-form .pm-unit-group > .form-control + .input-group-text {
+    border-left: 0 !important;
+}
+
+.product-master-form .pm-opening-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.product-master-form .pm-switch-inline {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.product-master-form .pm-inline-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #0f172a;
+}
+
+.product-master-form .pm-total-stock-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    border-radius: 999px;
+}
+
+.product-master-form .pm-total-stock-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #065f46;
+}
+
+.product-master-form .pm-total-stock-value {
+    font-size: 14px;
+    font-weight: 700;
+    color: #059669;
+}
+
+.product-master-form .pm-lot-table-wrap {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px !important;
+    overflow-x: auto;
+}
+
+.product-master-form table.pm-lot-table thead th {
+    background-color: #f8fafc !important;
+    color: #475569 !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: none !important;
+    letter-spacing: 0.01em !important;
+    padding: 9px 10px !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+}
+
+.product-master-form table.pm-lot-table tbody td {
+    padding: 8px 8px !important;
+    font-size: 13px !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+    vertical-align: middle !important;
+}
+
+.product-master-form .pm-add-lot-btn {
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.product-master-form .pm-empty-lots-note {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    color: #64748b;
+    font-size: 13px;
+}
+
+.product-master-form .pm-switch-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 0 !important;
+    margin: 0;
+}
+
+.product-master-form .pm-switch-wrap .form-check-input {
+    margin-left: 0 !important;
+    margin-top: 0 !important;
+    width: 2.6em;
+    height: 1.35em;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.product-master-form .pm-switch-state {
+    font-size: 13px;
+    font-weight: 600;
+    color: #64748b;
+    min-width: 24px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.product-master-form .pm-switch-state.is-yes {
+    color: #059669;
+}
+
+.product-master-form .pm-policy-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.product-master-form .pm-policy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+}
+
+.product-master-form .pm-policy-label {
+    margin: 0 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #334155 !important;
+    cursor: pointer;
+}
+
+@media (max-width: 767.98px) {
+    .product-master-form .pm-opening-toolbar {
+        align-items: flex-start;
+    }
+
+    .product-master-form .pm-total-stock-pill {
+        width: 100%;
+        justify-content: space-between;
+    }
+}
