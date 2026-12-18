@@ -10,6 +10,7 @@ use App\Models\WarehouseLocationStructure;
 use App\Services\AuditService;
 use App\Services\LocationStructureService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -22,7 +23,13 @@ class LocationStructureController extends Controller
 
     public function index(Request $request)
     {
-        $hasStructCol = Schema::hasColumn('storage_locations', 'structure_id');
+        $hasStructCol = app()->runningUnitTests()
+            ? Schema::hasColumn('storage_locations', 'structure_id')
+            : Cache::remember(
+                'sattva_col:storage_locations.structure_id:' . md5(DB::getDriverName() . '|' . (string) DB::getDatabaseName()),
+                600,
+                fn () => Schema::hasColumn('storage_locations', 'structure_id')
+            );
 
         $query = WarehouseLocationStructure::with(['warehouse', 'createdByUser']);
 
@@ -100,12 +107,15 @@ class LocationStructureController extends Controller
         }
 
         $structures = $query->paginate(15)->withQueryString();
-        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
-        $versions = WarehouseLocationStructure::distinct()
-            ->orderBy('version_number')
-            ->pluck('version_number')
-            ->filter()
-            ->values();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $warehouses = $isFragment ? collect() : Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $versions = $isFragment
+            ? collect()
+            : WarehouseLocationStructure::distinct()
+                ->orderBy('version_number')
+                ->pluck('version_number')
+                ->filter()
+                ->values();
 
         return view('masters.location-structures.index', compact(
             'structures',

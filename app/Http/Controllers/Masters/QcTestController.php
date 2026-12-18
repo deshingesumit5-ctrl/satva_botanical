@@ -34,7 +34,9 @@ class QcTestController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $qcTests = $query->latest()->paginate($perPage)->withQueryString();
-        $uoms = Uom::dropdownOptions(false);
+        $uoms = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : Uom::dropdownOptions(false);
 
         return view('masters.qc-tests.index', compact('qcTests', 'uoms'));
     }

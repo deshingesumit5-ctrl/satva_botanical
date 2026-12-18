@@ -203,6 +203,8 @@ class PermissionService
         }
 
         Cache::flush();
+        Role::clearPermissionCache($role->id);
+        User::clearPermissionCache();
     }
 
     /**

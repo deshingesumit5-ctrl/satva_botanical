@@ -92,8 +92,9 @@ class MaterialController extends Controller
 
         $perPage = (int) $request->input('per_page', 12);
         $materials = $query->latest()->paginate($perPage)->withQueryString();
-        $categories = MaterialCategory::dropdownOptions();
-        $uoms = Uom::dropdownOptions(true);
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $categories = $isFragment ? collect() : MaterialCategory::dropdownOptions();
+        $uoms = $isFragment ? collect() : Uom::dropdownOptions(true);
 
         return view('masters.materials.index', compact('materials', 'categories', 'uoms'));
     }
@@ -548,15 +549,21 @@ class MaterialController extends Controller
 
     protected function buildWarehouseLocationsMap($warehouses): array
     {
+        $whIds = $warehouses->pluck('id')->filter()->values()->all();
         $hasInvCol = Schema::hasColumn('storage_locations', 'is_inventory_storage');
+        $grouped = empty($whIds)
+            ? collect()
+            : StorageLocation::whereIn('warehouse_id', $whIds)
+                ->where('status', 'Active')
+                ->when($hasInvCol, fn ($q) => $q->where('is_inventory_storage', true))
+                ->orderBy('location_code')
+                ->get(['id', 'warehouse_id', 'location_code', 'name'])
+                ->groupBy('warehouse_id');
+
         $map = [];
         foreach ($warehouses as $wh) {
-            $locs = StorageLocation::where('warehouse_id', $wh->id)
-                ->where('status', 'Active')
-                ->when($hasInvCol, fn($q) => $q->where('is_inventory_storage', true))
-                ->orderBy('location_code')
-                ->get(['id', 'location_code', 'name'])
-                ->map(fn($l) => [
+            $locs = ($grouped->get($wh->id) ?? collect())
+                ->map(fn ($l) => [
                     'id'    => $l->id,
                     'label' => "{$l->location_code} - {$l->name}",
                 ])

@@ -16,6 +16,13 @@ class UserRoleMapping extends Model
         'assigned_at'    => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        $flush = fn (UserRoleMapping $mapping) => User::clearPermissionCache($mapping->user_id);
+        static::saved($flush);
+        static::deleted($flush);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

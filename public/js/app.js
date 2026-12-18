@@ -193,6 +193,11 @@ window.openConfirmModal = function (options) {
 
     confirmBtn.disabled = false;
 
+    const token = modalTokenInput ? modalTokenInput.value : currentMetaToken;
+    const isMastersDelete = (methodInput.value || '').toUpperCase() === 'DELETE'
+        && typeof window.isMastersRoutePath === 'function'
+        && window.isMastersRoutePath(modalForm.action);
+
     modalForm.onsubmit = async function (e) {
         if (document.activeElement && modalEl.contains(document.activeElement)) {
             document.activeElement.blur();
@@ -207,6 +212,96 @@ window.openConfirmModal = function (options) {
 
         e.preventDefault();
         confirmBtn.disabled = true;
+
+        if (isMastersDelete) {
+            const origConfirmHtml = confirmBtn.innerHTML;
+            confirmBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Deleting...';
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || token || '';
+            const formData = new FormData(modalForm);
+            if (csrfToken) {
+                formData.set('_token', csrfToken);
+            }
+
+            try {
+                let res = await fetch(modalForm.action, {
+                    method: 'POST',
+                    body: formData,
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                    },
+                });
+
+                if (res.status === 419) {
+                    const info = await window.refreshCsrfToken();
+                    if (info && info.authenticated === false) {
+                        window.location.href = '/login';
+                        return;
+                    }
+                    if (info && info.token) {
+                        formData.set('_token', info.token);
+                        res = await fetch(modalForm.action, {
+                            method: 'POST',
+                            body: formData,
+                            credentials: 'same-origin',
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': info.token,
+                            },
+                        });
+                    }
+                }
+
+                const data = await res.json().catch(() => ({}));
+                const bsModal = bootstrap.Modal.getInstance(modalEl);
+                if (bsModal) bsModal.hide();
+
+                if (res.status === 419 && data.redirect) {
+                    window.location.href = data.redirect;
+                    return;
+                }
+
+                if (!res.ok || data.success === false) {
+                    if (typeof window.showSattvaToast === 'function') {
+                        window.showSattvaToast(data.message || 'Unable to delete record.', 'error');
+                    }
+                    return;
+                }
+
+                window.clearModalPrefetchCache?.();
+                window.clearMasterFragmentCache?.();
+                if (typeof window.showSattvaToast === 'function') {
+                    window.showSattvaToast(data.message || 'Deleted successfully.', 'success');
+                }
+
+                const dynModalEl = document.getElementById('sattvaDynamicFormModal');
+                const wasOpenInModal = Boolean(dynModalEl && dynModalEl.classList.contains('show'));
+                if (wasOpenInModal) {
+                    bootstrap.Modal.getInstance(dynModalEl)?.hide();
+                }
+
+                if (!wasOpenInModal && typeof window.isMastersShowUrl === 'function' && window.isMastersShowUrl(window.location.href)) {
+                    window.location.href = data.redirect || modalForm.action.replace(/\/\d+$/, '');
+                    return;
+                }
+
+                await window.refreshCurrentListView(data.redirect);
+            } catch (err) {
+                const bsModal = bootstrap.Modal.getInstance(modalEl);
+                if (bsModal) bsModal.hide();
+                if (typeof window.showSattvaToast === 'function') {
+                    window.showSattvaToast('Network error while deleting record.', 'error');
+                }
+            } finally {
+                confirmBtn.innerHTML = origConfirmHtml;
+                confirmBtn.disabled = false;
+            }
+            return;
+        }
+
         const info = await window.refreshCsrfToken();
         if (info && info.authenticated === false) {
             window.location.href = '/login';
@@ -437,6 +532,34 @@ document.addEventListener('click', function (e) {
 // ============================================================================
 // CHANGE 4: UNIVERSAL REUSABLE FORM MODAL ENGINE (REFERENCE ADD WAREHOUSE)
 // ============================================================================
+
+/**
+ * Check if a URL belongs to any /masters/* route (scoped optimization boundary)
+ */
+window.isMastersRoutePath = function (rawUrl) {
+    try {
+        const u = new URL(rawUrl || window.location.href, window.location.origin);
+        if (u.origin !== window.location.origin) return false;
+        return /^\/masters(\/|$)/.test(u.pathname);
+    } catch (e) {
+        return false;
+    }
+};
+
+/**
+ * Check if a URL is a Masters detail/view route (/masters/{resource}/{id})
+ */
+window.isMastersShowUrl = function (rawUrl) {
+    if (!rawUrl) return false;
+    try {
+        const u = new URL(rawUrl, window.location.origin);
+        if (u.origin !== window.location.origin) return false;
+        const path = u.pathname.replace(/\/+$/, '');
+        return /^\/masters\/[^/]+\/\d+$/.test(path);
+    } catch (e) {
+        return false;
+    }
+};
 
 /**
  * Check if a URL belongs to the Change 4 modal scope
@@ -1405,9 +1528,18 @@ window.refreshCurrentListView = async function (fallbackRedirectUrl) {
         }
     }
 
+    if (typeof window.clearMasterFragmentCache === 'function') {
+        window.clearMasterFragmentCache();
+    }
+
+    const reqHeaders = { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' };
+    if (window.isMastersRoutePath(targetUrl)) {
+        reqHeaders['X-Sattva-Master-Refresh'] = '1';
+    }
+
     try {
         const res = await fetch(targetUrl, {
-            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' },
+            headers: reqHeaders,
             credentials: 'same-origin',
         });
         if (res.ok) {
@@ -1786,6 +1918,8 @@ window.setupDynamicModalForm = function (modalEl, mainContent, form, url, execut
     }
 };
 
+window._sattvaModalPrefetch = window._sattvaModalPrefetch || new Map();
+
 /**
  * Open a /create or /edit URL inside the reusable #sattvaDynamicFormModal component
  */
@@ -1801,6 +1935,8 @@ window.openUrlInFormModal = async function (url) {
     const bodyEl = document.getElementById('sattvaDynamicFormModalBody');
     const submitBtn = document.getElementById('sattvaDynamicFormModalSubmitBtn');
     const modalFooter = document.getElementById('sattvaDynamicFormModalFooter');
+
+    delete modalEl.dataset.viewMode;
 
     // Configure modal size
     dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl', 'product-master-modal');
@@ -1857,7 +1993,111 @@ window.openUrlInFormModal = async function (url) {
     }
 };
 
-window._sattvaModalPrefetch = window._sattvaModalPrefetch || new Map();
+/**
+ * Open a Masters detail (/masters/{resource}/{id}) URL inside #sattvaDynamicFormModal
+ */
+window.openUrlInViewModal = async function (url) {
+    const modalEl = document.getElementById('sattvaDynamicFormModal');
+    if (!modalEl) {
+        window.location.href = url;
+        return;
+    }
+
+    const dialogEl = modalEl.querySelector('.modal-dialog');
+    const titleEl = document.getElementById('sattvaDynamicFormModalTitle');
+    const bodyEl = document.getElementById('sattvaDynamicFormModalBody');
+    const submitBtn = document.getElementById('sattvaDynamicFormModalSubmitBtn');
+    const modalFooter = document.getElementById('sattvaDynamicFormModalFooter');
+
+    modalEl.dataset.viewMode = '1';
+
+    dialogEl.classList.remove('modal-lg', 'modal-xl', 'sattva-modal-standard', 'sattva-modal-lg', 'sattva-modal-xl', 'product-master-modal');
+    const sizeClasses = window.resolveModalSizeClasses(url);
+    if (sizeClasses.includes('modal-xl')) {
+        sizeClasses.forEach(cls => dialogEl.classList.add(cls));
+    } else {
+        dialogEl.classList.add('modal-lg', 'sattva-modal-lg');
+    }
+
+    if (modalFooter) {
+        modalFooter.querySelectorAll('.sattva-dynamic-extra-btn').forEach(b => b.remove());
+    }
+    if (submitBtn) {
+        submitBtn.onclick = null;
+        submitBtn.classList.add('d-none');
+    }
+
+    const reqSeq = (window._sattvaModalReqSeq = (window._sattvaModalReqSeq || 0) + 1);
+    const bsModal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+
+    try {
+        const resHtml = await window.fetchModalFormHtml(url);
+        if (window._sattvaModalReqSeq !== reqSeq) return;
+
+        if (!resHtml.ok) {
+            titleEl.textContent = 'Error';
+            bodyEl.innerHTML = `<div class="alert alert-danger mb-0">Unable to load details (HTTP ${resHtml.status}).</div>`;
+            if (!modalEl.classList.contains('show')) bsModal.show();
+            return;
+        }
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(resHtml.html, 'text/html');
+        const mainContent = doc.querySelector('.main-content') || doc.body;
+        const pageTitle = mainContent.querySelector('.page-title, h2, h1')?.textContent?.trim()
+            || doc.title.replace(/\s*-\s*Sattva Botanical.*$/i, '').trim()
+            || 'Details';
+
+        const inlineScripts = Array.from(mainContent.querySelectorAll('script'))
+            .filter(s => !s.src)
+            .map(s => s.textContent);
+        mainContent.querySelectorAll('script').forEach(s => s.remove());
+
+        titleEl.textContent = pageTitle;
+        bodyEl.innerHTML = '';
+        bodyEl.scrollTop = 0;
+
+        Array.from(mainContent.children).forEach(child => {
+            if (child.id !== 'globalToastContainer') {
+                bodyEl.appendChild(child);
+            }
+        });
+
+        // Wire inner "Back" index buttons inside View modal to dismiss the modal cleanly
+        bodyEl.querySelectorAll('a[href]').forEach(a => {
+            try {
+                const targetPath = new URL(a.getAttribute('href'), window.location.origin).pathname.replace(/\/+$/, '');
+                if (/^\/masters\/[^/]+$/.test(targetPath) && (a.classList.contains('btn-outline-secondary') || a.classList.contains('btn-light') || /back/i.test(a.textContent || ''))) {
+                    a.addEventListener('click', function (ev) {
+                        ev.preventDefault();
+                        bsModal.hide();
+                    });
+                }
+            } catch (err) {
+                // ignore malformed href
+            }
+        });
+
+        if (inlineScripts.length) {
+            inlineScripts.forEach(code => {
+                const s = document.createElement('script');
+                s.textContent = code;
+                bodyEl.appendChild(s);
+            });
+        }
+
+        if (typeof window.initMultiWarehousePickers === 'function') {
+            window.initMultiWarehousePickers(bodyEl);
+        }
+
+        if (!modalEl.classList.contains('show')) bsModal.show();
+    } catch (err) {
+        if (window._sattvaModalReqSeq !== reqSeq) return;
+        titleEl.textContent = 'Error';
+        bodyEl.innerHTML = '<div class="alert alert-danger mb-0">Failed to load record details.</div>';
+        if (!modalEl.classList.contains('show')) bsModal.show();
+    }
+};
 
 window.clearModalPrefetchCache = function () {
     window._sattvaModalPrefetch.clear();
@@ -1873,17 +2113,18 @@ if (typeof window.refreshCurrentListView === 'function') {
 
 window.fetchModalFormHtml = function (url) {
     const cache = window._sattvaModalPrefetch;
-    const isEdit = /\/\d+\/edit(?:\?|$)/i.test(url);
-    const ttlMs = isEdit ? 4000 : 15000;
+    const isDynamicRecord = /\/\d+(?:\/edit)?(?:\?|$)/i.test(url);
+    const ttlMs = isDynamicRecord ? 4000 : 15000;
     const existing = cache.get(url);
 
     if (existing && (Date.now() - existing.ts) < ttlMs) {
-        if (isEdit) {
+        if (isDynamicRecord) {
             cache.delete(url);
         }
         return existing.promise;
     }
 
+    const entry = { ts: Date.now(), promise: null, done: false };
     const promise = fetch(url, {
         headers: {
             'X-Requested-With': 'XMLHttpRequest',
@@ -1892,6 +2133,7 @@ window.fetchModalFormHtml = function (url) {
         },
         credentials: 'same-origin',
     }).then(async function (res) {
+        entry.done = true;
         if (!res.ok) {
             cache.delete(url);
             return { ok: false, status: res.status, html: '' };
@@ -1903,15 +2145,18 @@ window.fetchModalFormHtml = function (url) {
         throw err;
     });
 
-    cache.set(url, { ts: Date.now(), promise: promise });
+    entry.promise = promise;
+    cache.set(url, entry);
     return promise;
 };
 
 function triggerModalLinkPrefetch(e) {
     const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-    if (!link) return;
+    if (!link || link.closest('.navbar, .sidebar')) return;
     const href = link.getAttribute('href');
-    if (!window.isModalEligibleFormUrl(href)) return;
+    const isFormUrl = window.isModalEligibleFormUrl(href);
+    const isMasterViewUrl = !isFormUrl && typeof window.isMastersShowUrl === 'function' && window.isMastersShowUrl(href);
+    if (!isFormUrl && !isMasterViewUrl) return;
 
     const absUrl = link.href;
     const existing = window._sattvaModalPrefetch.get(absUrl);
@@ -1922,24 +2167,31 @@ function triggerModalLinkPrefetch(e) {
 
 document.addEventListener('pointerdown', triggerModalLinkPrefetch, { passive: true });
 document.addEventListener('mouseover', triggerModalLinkPrefetch, { passive: true });
+document.addEventListener('focusin', triggerModalLinkPrefetch, { passive: true });
 document.addEventListener('submit', function () {
     window.clearModalPrefetchCache();
 }, true);
 
 /**
- * Intercept clicks on Add (/create) and Edit (/edit) links in the Change 4 scope
+ * Intercept clicks on Add (/create), Edit (/edit), and Masters View (/{id}) links
  */
 document.addEventListener('click', function (e) {
     const link = e.target.closest('a[href]');
     if (!link) return;
     if (e.ctrlKey || e.metaKey || e.shiftKey || link.target === '_blank' || link.hasAttribute('download')) return;
+    if (link.hasAttribute('data-no-modal') || link.closest('#sattvaDynamicFormModalFooter, .modal-footer')) return;
 
-    // Ignore links inside navbar/sidebar unless it's an explicit create link
     const href = link.getAttribute('href');
-    if (!window.isModalEligibleFormUrl(href)) return;
+    if (window.isModalEligibleFormUrl(href)) {
+        e.preventDefault();
+        window.openUrlInFormModal(link.href);
+        return;
+    }
 
-    e.preventDefault();
-    window.openUrlInFormModal(link.href);
+    if (!link.closest('.navbar, .sidebar') && typeof window.isMastersShowUrl === 'function' && window.isMastersShowUrl(href)) {
+        e.preventDefault();
+        window.openUrlInViewModal(link.href);
+    }
 });
 
 /**
@@ -2502,8 +2754,14 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
  */
 (function () {
     const LIVE_FILTER_DEBOUNCE_MS = 220;
+    const MASTER_FRAGMENT_CACHE_TTL_MS = 10000;
     const formTimers = new WeakMap();
     const formControllers = new WeakMap();
+    const masterFragmentCache = new Map();
+
+    window.clearMasterFragmentCache = function () {
+        masterFragmentCache.clear();
+    };
 
     function isLiveFilterForm(form) {
         if (!form || form.tagName !== 'FORM') return false;
@@ -2512,6 +2770,30 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         if (!form.closest('.main-content')) return false;
         if (form.querySelector('select[onchange*="submit"]')) return false;
         return Boolean(form.querySelector('button.btn-dark-filter, input[name="search"], input[name="lot_number"]'));
+    }
+
+    function isMastersLiveForm(form) {
+        if (!form) return false;
+        const action = form.getAttribute('action') || window.location.pathname;
+        return typeof window.isMastersRoutePath === 'function' && window.isMastersRoutePath(action);
+    }
+
+    function clearLiveFilterInputs(form) {
+        if (!form) return;
+        Array.from(form.elements).forEach(function (el) {
+            if (!el.name) return;
+            if (el.tagName === 'SELECT') {
+                el.selectedIndex = 0;
+                el.value = el.options[0] ? el.options[0].value : '';
+            } else if (el.type === 'checkbox' || el.type === 'radio') {
+                el.checked = false;
+            } else if (el.type !== 'hidden') {
+                el.value = '';
+            }
+        });
+        if (typeof window.initMultiWarehousePickers === 'function') {
+            window.initMultiWarehousePickers(form);
+        }
     }
 
     function isTextFilterInput(el) {
@@ -2696,6 +2978,45 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         }
     }
 
+    function fetchMasterFragmentHtml(requestUrl, signal) {
+        const existing = masterFragmentCache.get(requestUrl);
+        if (existing && (Date.now() - existing.ts) < MASTER_FRAGMENT_CACHE_TTL_MS) {
+            if (existing.html !== undefined) {
+                return Promise.resolve({ ok: true, html: existing.html });
+            }
+            if (existing.promise) {
+                return existing.promise;
+            }
+        }
+
+        const entry = { ts: Date.now(), html: undefined, promise: null };
+        const headers = {
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-Sattva-Master-Fragment': '1',
+            'Accept': 'text/html',
+        };
+        const fetchOpts = { method: 'GET', credentials: 'same-origin', headers: headers };
+        if (signal) fetchOpts.signal = signal;
+
+        const promise = fetch(requestUrl, fetchOpts).then(async function (res) {
+            if (!res.ok) {
+                masterFragmentCache.delete(requestUrl);
+                return { ok: false, status: res.status, html: '' };
+            }
+            const html = await res.text();
+            entry.html = html;
+            entry.ts = Date.now();
+            return { ok: true, status: res.status, html: html };
+        }).catch(function (err) {
+            masterFragmentCache.delete(requestUrl);
+            throw err;
+        });
+
+        entry.promise = promise;
+        masterFragmentCache.set(requestUrl, entry);
+        return promise;
+    }
+
     async function runLiveFilter(form, customUrl, shouldSyncInputs) {
         if (!form) return;
         const prevTimer = formTimers.get(form);
@@ -2713,34 +3034,54 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         formControllers.set(form, controller);
 
         const requestUrl = customUrl || buildFilterUrl(form);
+        const isMasters = isMastersLiveForm(form);
         const liveFormCard = form.closest('.card') || form;
         const resultSibs = getSiblingsAfter(liveFormCard);
+
+        if (isMasters) {
+            const cached = masterFragmentCache.get(requestUrl);
+            if (cached && cached.html !== undefined && (Date.now() - cached.ts) < MASTER_FRAGMENT_CACHE_TTL_MS) {
+                applyLiveFilterHtml(form, cached.html, requestUrl, Boolean(shouldSyncInputs));
+                return;
+            }
+        }
+
         const fadeTimer = setTimeout(function () {
             resultSibs.forEach(function (el) { el.style.opacity = '0.6'; });
-        }, 120);
+        }, isMasters ? 250 : 120);
 
         try {
-            const res = await fetch(requestUrl, {
-                method: 'GET',
-                credentials: 'same-origin',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'Accept': 'text/html'
-                },
-                signal: controller.signal
-            });
+            let ok = false;
+            let html = '';
+
+            if (isMasters) {
+                const resObj = await fetchMasterFragmentHtml(requestUrl, controller.signal);
+                ok = resObj.ok;
+                html = resObj.html;
+            } else {
+                const res = await fetch(requestUrl, {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Accept': 'text/html'
+                    },
+                    signal: controller.signal
+                });
+                ok = res.ok;
+                if (ok) html = await res.text();
+            }
 
             clearTimeout(fadeTimer);
             resultSibs.forEach(function (el) { el.style.opacity = ''; });
 
-            if (!res.ok) {
+            if (!ok) {
                 if (!controller.signal.aborted) {
                     window.location.href = requestUrl;
                 }
                 return;
             }
 
-            const html = await res.text();
             if (controller.signal.aborted) return;
             applyLiveFilterHtml(form, html, requestUrl, Boolean(shouldSyncInputs));
         } catch (err) {
@@ -2750,6 +3091,19 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         }
     }
 
+    function prefetchMasterPaginationLink(e) {
+        const pageLink = e.target && e.target.closest ? e.target.closest('.pagination a.page-link[href]') : null;
+        if (!pageLink) return;
+        if (!pageLink.closest('#tabListView, .card-sattva')) return;
+        if (typeof window.isMastersRoutePath !== 'function' || !window.isMastersRoutePath(pageLink.href)) return;
+        const existing = masterFragmentCache.get(pageLink.href);
+        if (existing && (Date.now() - existing.ts) < MASTER_FRAGMENT_CACHE_TTL_MS) return;
+        fetchMasterFragmentHtml(pageLink.href).catch(function () {});
+    }
+
+    document.addEventListener('pointerdown', prefetchMasterPaginationLink, { passive: true });
+    document.addEventListener('mouseover', prefetchMasterPaginationLink, { passive: true });
+
     document.addEventListener('input', function (e) {
         const el = e.target;
         if (!isTextFilterInput(el)) return;
@@ -2758,6 +3112,18 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
 
         const prevTimer = formTimers.get(form);
         if (prevTimer) clearTimeout(prevTimer);
+
+        if (isMastersLiveForm(form)) {
+            if ((el.value || '') === '') {
+                runLiveFilter(form);
+                return;
+            }
+            const timer = setTimeout(function () {
+                runLiveFilter(form);
+            }, 40);
+            formTimers.set(form, timer);
+            return;
+        }
 
         const timer = setTimeout(function () {
             runLiveFilter(form);
@@ -2783,6 +3149,9 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
         const form = e.target;
         if (!isLiveFilterForm(form)) return;
         e.preventDefault();
+        if (isMastersLiveForm(form)) {
+            window.clearMasterFragmentCache();
+        }
         runLiveFilter(form);
     });
 
@@ -2792,6 +3161,9 @@ window.handleDirectCreateOrEditUrlVisit = async function () {
             const form = resetLink.closest('form');
             if (isLiveFilterForm(form)) {
                 e.preventDefault();
+                if (isMastersLiveForm(form)) {
+                    clearLiveFilterInputs(form);
+                }
                 runLiveFilter(form, resetLink.href, true);
                 return;
             }

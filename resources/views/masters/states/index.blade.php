@@ -148,6 +148,9 @@
             const bodyEl = document.getElementById('viewStateModalBody');
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 
+            bodyEl.innerHTML = '<div class="d-flex justify-content-center align-items-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>Loading state details...</div>';
+            modal.show();
+
             fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json())
                 .then(data => {
@@ -187,11 +190,9 @@
                             </table>
                         </div>
                     `;
-                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load state details.</div>';
-                    modal.show();
                 });
         }
     </script>

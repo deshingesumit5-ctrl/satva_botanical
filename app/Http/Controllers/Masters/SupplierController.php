@@ -101,9 +101,10 @@ class SupplierController extends Controller
         $perPage = (int) $request->input('per_page', 10);
         $suppliers = $query->orderBy($sortBy, $sortDir)->paginate($perPage)->withQueryString();
 
-        $states = StateMaster::dropdownOptions(null, false);
-        $supplierTypes = SystemSetting::supplierTypes();
-        $businessTypes = SystemSetting::businessTypes();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $states = $isFragment ? collect() : StateMaster::dropdownOptions(null, false);
+        $supplierTypes = $isFragment ? [] : SystemSetting::supplierTypes();
+        $businessTypes = $isFragment ? [] : SystemSetting::businessTypes();
 
         return view('masters.suppliers.index', compact('suppliers', 'states', 'supplierTypes', 'businessTypes'));
     }

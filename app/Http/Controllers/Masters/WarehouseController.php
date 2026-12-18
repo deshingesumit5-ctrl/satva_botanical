@@ -90,9 +90,10 @@ class WarehouseController extends Controller
         $perPage = max(5, min(100, (int) $request->input('per_page', 10)));
         $warehouses = $query->paginate($perPage)->withQueryString();
 
-        $plants = Plant::where('status', 'Active')->orderBy('name')->get();
-        $warehouseTypes = WarehouseType::where('status', 'Active')->orderBy('name')->get();
-        $states = StateMaster::dropdownOptions();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $plants = $isFragment ? collect() : Plant::where('status', 'Active')->orderBy('name')->get();
+        $warehouseTypes = $isFragment ? collect() : WarehouseType::where('status', 'Active')->orderBy('name')->get();
+        $states = $isFragment ? collect() : StateMaster::dropdownOptions();
 
         return view('masters.warehouses.index', compact('warehouses', 'plants', 'warehouseTypes', 'states'));
     }

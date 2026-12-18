@@ -41,7 +41,9 @@ class LocationTypeController extends Controller
         $sortDir = $request->input('dir') === 'desc' ? 'desc' : 'asc';
 
         $locationTypes = $query->orderBy($sortField, $sortDir)->orderBy('name')->paginate(15)->withQueryString();
-        $parentOptions = LocationType::orderBy('hierarchy_sequence')->orderBy('name')->get();
+        $parentOptions = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : LocationType::orderBy('hierarchy_sequence')->orderBy('name')->get();
 
         return view('masters.location-types.index', compact('locationTypes', 'parentOptions'));
     }

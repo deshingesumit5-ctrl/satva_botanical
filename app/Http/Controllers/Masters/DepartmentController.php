@@ -29,7 +29,9 @@ class DepartmentController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $departments = $query->latest()->paginate($perPage)->withQueryString();
-        $plants = Plant::where('status', 'Active')->get();
+        $plants = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : Plant::where('status', 'Active')->get();
 
         return view('masters.departments.index', compact('departments', 'plants'));
     }

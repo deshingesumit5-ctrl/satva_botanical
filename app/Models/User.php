@@ -23,6 +23,76 @@ class User extends Authenticatable
         'last_login_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        $flush = fn (User $user) => static::clearPermissionCache($user->id);
+        static::saved($flush);
+        static::deleted($flush);
+    }
+
+    public static function clearPermissionCache(?int $userId = null): void
+    {
+        if (!app()->bound('request')) {
+            return;
+        }
+        $attrs = request()->attributes;
+        if ($userId === null) {
+            $attrs->remove('_memo_user_perm_ctx');
+            $attrs->remove('_memo_user_perm_results');
+            return;
+        }
+        $ctx = $attrs->get('_memo_user_perm_ctx', []);
+        unset($ctx[$userId]);
+        $attrs->set('_memo_user_perm_ctx', $ctx);
+
+        $results = $attrs->get('_memo_user_perm_results', []);
+        foreach (array_keys($results) as $key) {
+            if (str_starts_with((string) $key, $userId.':')) {
+                unset($results[$key]);
+            }
+        }
+        $attrs->set('_memo_user_perm_results', $results);
+    }
+
+    /**
+     * Load this user's primary role-mapping state and active mappings once per request.
+     *
+     * @return array{has_mapping_rows: bool, active_mappings: \Illuminate\Database\Eloquent\Collection}
+     */
+    private function getPermissionMappingContext(): array
+    {
+        $userId = (int) $this->id;
+        $roleId = (int) $this->role_id;
+        $cacheKey = "{$userId}:{$roleId}";
+
+        $resolve = function () use ($roleId): array {
+            $hasMappingRows = $roleId > 0
+                ? $this->roleMappings()->where('role_id', $roleId)->exists()
+                : false;
+            $activeMappings = $this->activeRoleMappings()->get();
+
+            return [
+                'has_mapping_rows' => $hasMappingRows,
+                'active_mappings'  => $activeMappings,
+            ];
+        };
+
+        if ($userId > 0 && app()->bound('request')) {
+            $attrs = request()->attributes;
+            $all = $attrs->get('_memo_user_perm_ctx', []);
+            if (array_key_exists($cacheKey, $all)) {
+                return $all[$cacheKey];
+            }
+
+            $all[$cacheKey] = $resolve();
+            $attrs->set('_memo_user_perm_ctx', $all);
+
+            return $all[$cacheKey];
+        }
+
+        return $resolve();
+    }
+
     public function employee()
     {
         return $this->belongsTo(Employee::class, 'employee_id');
@@ -86,23 +156,44 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($this->role && $this->role->status === 'Active') {
-            $hasMappingRows = $this->roleMappings()->where('role_id', $this->role_id)->exists();
-            $primaryEffective = !$hasMappingRows || $this->activeRoleMappings()->where('role_id', $this->role_id)->exists();
-            if ($primaryEffective && $this->role->hasPermissionTo($code)) {
-                return true;
+        $userId = (int) $this->id;
+        $roleId = (int) $this->role_id;
+        $resultKey = "{$userId}:{$roleId}:{$code}";
+
+        if ($userId > 0 && app()->bound('request')) {
+            $results = request()->attributes->get('_memo_user_perm_results', []);
+            if (array_key_exists($resultKey, $results)) {
+                return $results[$resultKey];
             }
         }
 
-        if (SystemSetting::getVal('allow_multi_role_assignment', false)) {
-            foreach ($this->activeRoleMappings()->get() as $mapping) {
+        $allowed = false;
+        $ctx = $this->getPermissionMappingContext();
+
+        if ($this->role && $this->role->status === 'Active') {
+            $hasMappingRows = $ctx['has_mapping_rows'];
+            $primaryEffective = !$hasMappingRows || $ctx['active_mappings']->contains('role_id', $roleId);
+            if ($primaryEffective && $this->role->hasPermissionTo($code)) {
+                $allowed = true;
+            }
+        }
+
+        if (!$allowed && SystemSetting::getVal('allow_multi_role_assignment', false)) {
+            foreach ($ctx['active_mappings'] as $mapping) {
                 if ($mapping->role && $mapping->role->status === 'Active' && $mapping->role->hasPermissionTo($code)) {
-                    return true;
+                    $allowed = true;
+                    break;
                 }
             }
         }
 
-        return false;
+        if ($userId > 0 && app()->bound('request')) {
+            $results = request()->attributes->get('_memo_user_perm_results', []);
+            $results[$resultKey] = $allowed;
+            request()->attributes->set('_memo_user_perm_results', $results);
+        }
+
+        return $allowed;
     }
 
     public function hasAnyPermission(array $codes): bool

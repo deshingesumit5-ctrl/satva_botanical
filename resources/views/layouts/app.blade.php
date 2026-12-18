@@ -14,6 +14,33 @@
     </div>
 </body>
 </html>
+@elseif(request()->header('X-Sattva-Master-Fragment') === '1')
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>@yield('title', 'Dashboard') - Sattva Botanical</title>
+</head>
+<body>
+    <div class="main-content">
+        @yield('content')
+    </div>
+</body>
+</html>
+@elseif(request()->header('X-Sattva-Master-Refresh') === '1')
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'Dashboard') - Sattva Botanical</title>
+</head>
+<body>
+    <div class="main-content">
+        @yield('content')
+    </div>
+</body>
+</html>
 @else
 <!DOCTYPE html>
 <html lang="en">

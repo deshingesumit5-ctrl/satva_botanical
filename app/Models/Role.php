@@ -21,6 +21,61 @@ class Role extends Model
         'is_system_role' => 'boolean',
     ];
 
+    protected static function booted(): void
+    {
+        $flush = function (Role $role): void {
+            static::clearPermissionCache($role->id);
+            User::clearPermissionCache();
+        };
+        static::saved($flush);
+        static::deleted($flush);
+    }
+
+    public static function clearPermissionCache(?int $roleId = null): void
+    {
+        if (!app()->bound('request')) {
+            return;
+        }
+        $attrs = request()->attributes;
+        if ($roleId === null) {
+            $attrs->remove('_memo_role_perms');
+            return;
+        }
+        $map = $attrs->get('_memo_role_perms', []);
+        unset($map[$roleId]);
+        $attrs->set('_memo_role_perms', $map);
+    }
+
+    /**
+     * Load all permission codes assigned to this role once per request.
+     *
+     * @return array<string, bool>
+     */
+    private function getPermissionCodeMap(): array
+    {
+        $roleId = (int) $this->id;
+        if ($roleId <= 0) {
+            return [];
+        }
+
+        if (app()->bound('request')) {
+            $attrs = request()->attributes;
+            $all = $attrs->get('_memo_role_perms', []);
+            if (array_key_exists($roleId, $all)) {
+                return $all[$roleId];
+            }
+
+            $codes = $this->permissions()->pluck('permissions.code')->all();
+            $all[$roleId] = array_fill_keys($codes, true);
+            $attrs->set('_memo_role_perms', $all);
+
+            return $all[$roleId];
+        }
+
+        $codes = $this->permissions()->pluck('permissions.code')->all();
+        return array_fill_keys($codes, true);
+    }
+
     public function getNameAttribute(): ?string
     {
         return $this->attributes['role_name'] ?? null;
@@ -92,6 +147,13 @@ class Role extends Model
             $codesToCheck[] = "{$parts[0]}.{$parts[1]}.view";
         }
 
-        return $this->permissions()->whereIn('code', array_unique($codesToCheck))->exists();
+        $codeMap = $this->getPermissionCodeMap();
+        foreach (array_unique($codesToCheck) as $candidate) {
+            if (isset($codeMap[$candidate])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

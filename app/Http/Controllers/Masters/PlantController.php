@@ -32,7 +32,9 @@ class PlantController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $plants = $query->latest()->paginate($perPage)->withQueryString();
-        $states = StateMaster::dropdownOptions(null, true);
+        $states = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : StateMaster::dropdownOptions(null, true);
 
         return view('masters.plants.index', compact('plants', 'states'));
     }

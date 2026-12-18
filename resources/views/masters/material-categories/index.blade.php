@@ -152,6 +152,9 @@
             const bodyEl = document.getElementById('viewMaterialCategoryModalBody');
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 
+            bodyEl.innerHTML = '<div class="d-flex justify-content-center align-items-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>Loading category details...</div>';
+            modal.show();
+
             const badge = (val) => val
                 ? '<span class="badge bg-success-subtle text-success border border-success-subtle">Yes</span>'
                 : '<span class="badge bg-light text-muted border">No</span>';
@@ -181,11 +184,9 @@
                         </div>
                         <div><small class="text-muted d-block">Usage Status</small>${usageItems || '<span class="text-muted small">Not referenced by any record</span>'}</div>
                     `;
-                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load category details.</div>';
-                    modal.show();
                 });
         }
     </script>

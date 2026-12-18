@@ -136,6 +136,9 @@
             const bodyEl = document.getElementById('viewUomModalBody');
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 
+            bodyEl.innerHTML = '<div class="d-flex justify-content-center align-items-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-success me-2" role="status"></div>Loading UOM details...</div>';
+            modal.show();
+
             fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.json())
                 .then(data => {
@@ -154,11 +157,9 @@
                             <div class="col-12"><small class="text-muted d-block">Usage Status</small><div>${usageItems || '<span class="text-muted small">Not referenced by any record</span>'}</div></div>
                         </div>
                     `;
-                    modal.show();
                 })
                 .catch(() => {
                     bodyEl.innerHTML = '<div class="text-danger">Unable to load UOM details.</div>';
-                    modal.show();
                 });
         }
     </script>

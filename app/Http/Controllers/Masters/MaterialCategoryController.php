@@ -44,17 +44,10 @@ class MaterialCategoryController extends Controller
         }
 
         $categories = $query->orderBy('name')->paginate(15)->withQueryString();
-
-        $catIds = $categories->pluck('id')->all();
-        $breakdowns = $this->fkUsage->getUsageBreakdownsForIds('material_categories', $catIds);
         $usedIds = [];
-        foreach ($breakdowns as $id => $usage) {
-            if (!empty($usage)) {
-                $usedIds[$id] = true;
-            }
-        }
-
-        $parentOptions = MaterialCategory::dropdownOptions();
+        $parentOptions = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : MaterialCategory::dropdownOptions();
         $flagFields = MaterialCategory::FLAG_FIELDS;
 
         return view('masters.material-categories.index', compact('categories', 'usedIds', 'parentOptions', 'flagFields'));

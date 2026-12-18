@@ -21,9 +21,34 @@ class SystemSetting extends Model
         'supplier_payment_terms_options'        => 'array',
     ];
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => static::clearRequestCache());
+        static::deleted(fn () => static::clearRequestCache());
+    }
+
+    public static function clearRequestCache(): void
+    {
+        if (app()->bound('request')) {
+            request()->attributes->remove('_memo_system_setting_first');
+        }
+    }
+
     public static function getVal($key, $default = null)
     {
-        $setting = static::first();
+        $setting = null;
+        if (app()->bound('request')) {
+            $attrs = request()->attributes;
+            if ($attrs->has('_memo_system_setting_first')) {
+                $setting = $attrs->get('_memo_system_setting_first');
+            } else {
+                $setting = static::first();
+                $attrs->set('_memo_system_setting_first', $setting);
+            }
+        } else {
+            $setting = static::first();
+        }
+
         if ($setting && isset($setting->{$key})) {
             return $setting->{$key};
         }

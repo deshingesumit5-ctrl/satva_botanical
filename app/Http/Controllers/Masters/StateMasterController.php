@@ -9,12 +9,15 @@ use App\Services\AuditService;
 use App\Services\ForeignKeyUsageService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class StateMasterController extends Controller
 {
+    private ?array $dependencySchemaMemo = null;
+
     public function __construct(protected ForeignKeyUsageService $fkUsage)
     {
     }
@@ -29,9 +32,7 @@ class StateMasterController extends Controller
         $sortDir = strtolower((string) $request->input('direction')) === 'desc' ? 'desc' : 'asc';
 
         $states = $query->orderBy($sortBy, $sortDir)->orderBy('id')->paginate(15)->withQueryString();
-
-        $dependencyCounts = $this->getDependencySummariesForStates($states);
-
+        $dependencyCounts = [];
         $stateTypes = StateMaster::STATE_TYPES;
 
         return view('masters.states.index', compact('states', 'dependencyCounts', 'stateTypes', 'sortBy', 'sortDir'));
@@ -361,39 +362,30 @@ class StateMasterController extends Controller
             ];
         }
 
-        foreach (['company_gst_registrations', 'supplier_gst_registrations', 'customer_gst_registrations'] as $regTable) {
-            if (Schema::hasTable($regTable) && Schema::hasColumn($regTable, 'state_id')) {
-                $rows = DB::table($regTable)
-                    ->select('state_id')
-                    ->selectRaw('COUNT(*) AS cnt')
-                    ->whereIn('state_id', $stateIds)
-                    ->where('status', 'Active')
-                    ->groupBy('state_id')
-                    ->get();
-                foreach ($rows as $row) {
-                    if (isset($summaries[$row->state_id])) {
-                        $summaries[$row->state_id]['active_registrations'] += (int) $row->cnt;
-                    }
+        $schema = $this->getDependencyTableSchema();
+
+        foreach ($schema['regTables'] as $regTable) {
+            $rows = DB::table($regTable)
+                ->select('state_id')
+                ->selectRaw('COUNT(*) AS cnt')
+                ->whereIn('state_id', $stateIds)
+                ->where('status', 'Active')
+                ->groupBy('state_id')
+                ->get();
+            foreach ($rows as $row) {
+                if (isset($summaries[$row->state_id])) {
+                    $summaries[$row->state_id]['active_registrations'] += (int) $row->cnt;
                 }
             }
         }
 
         $stateIdSet = array_flip($stateIds);
-        foreach (['purchase_orders', 'purchase_invoices', 'sales_orders', 'sales_invoices'] as $docTable) {
-            if (!Schema::hasTable($docTable)) {
-                continue;
-            }
-            $stateCols = array_values(array_filter(
-                ['place_of_supply_state_id', 'company_state_id', 'party_state_id'],
-                fn ($col) => Schema::hasColumn($docTable, $col)
-            ));
-            if (empty($stateCols)) {
-                continue;
-            }
+        foreach ($schema['docTables'] as $docTable => $meta) {
+            $stateCols = $meta['stateCols'];
             $q = DB::table($docTable)->select($stateCols);
-            if (Schema::hasColumn($docTable, 'status')) {
+            if ($meta['statusCol'] === 'status') {
                 $q->whereNotIn('status', ['Cancelled', 'Closed', 'Paid']);
-            } elseif (Schema::hasColumn($docTable, 'payment_status')) {
+            } elseif ($meta['statusCol'] === 'payment_status') {
                 $q->whereNotIn('payment_status', ['Paid']);
             }
             $q->where(function ($sub) use ($stateCols, $stateIds) {
@@ -428,39 +420,31 @@ class StateMasterController extends Controller
             ['state_master_audit']
         );
 
+        $schema = $this->getDependencyTableSchema();
+
         $activeRegs = 0;
-        foreach (['company_gst_registrations', 'supplier_gst_registrations', 'customer_gst_registrations'] as $regTable) {
-            if (Schema::hasTable($regTable) && Schema::hasColumn($regTable, 'state_id')) {
-                $activeRegs += DB::table($regTable)
-                    ->where('state_id', $state->id)
-                    ->where('status', 'Active')
-                    ->count();
-            }
+        foreach ($schema['regTables'] as $regTable) {
+            $activeRegs += DB::table($regTable)
+                ->where('state_id', $state->id)
+                ->where('status', 'Active')
+                ->count();
         }
 
         $pendingDocs = 0;
-        foreach (['purchase_orders', 'purchase_invoices', 'sales_orders', 'sales_invoices'] as $docTable) {
-            if (!Schema::hasTable($docTable)) {
-                continue;
-            }
+        foreach ($schema['docTables'] as $docTable => $meta) {
+            $stateCols = $meta['stateCols'];
             $q = DB::table($docTable);
-            if (Schema::hasColumn($docTable, 'status')) {
+            if ($meta['statusCol'] === 'status') {
                 $q->whereNotIn('status', ['Cancelled', 'Closed', 'Paid']);
-            } elseif (Schema::hasColumn($docTable, 'payment_status')) {
+            } elseif ($meta['statusCol'] === 'payment_status') {
                 $q->whereNotIn('payment_status', ['Paid']);
             }
-            $stateCols = array_values(array_filter(
-                ['place_of_supply_state_id', 'company_state_id', 'party_state_id'],
-                fn ($col) => Schema::hasColumn($docTable, $col)
-            ));
-            if (!empty($stateCols)) {
-                $q->where(function ($sub) use ($stateCols, $state) {
-                    foreach ($stateCols as $col) {
-                        $sub->orWhere($col, $state->id);
-                    }
-                });
-                $pendingDocs += $q->count();
-            }
+            $q->where(function ($sub) use ($stateCols, $state) {
+                foreach ($stateCols as $col) {
+                    $sub->orWhere($col, $state->id);
+                }
+            });
+            $pendingDocs += $q->count();
         }
 
         $totalRefs = array_sum($breakdown);
@@ -471,5 +455,62 @@ class StateMasterController extends Controller
             'pending_documents'    => $pendingDocs,
             'breakdown'            => $breakdown,
         ];
+    }
+
+    /**
+     * Discover which registration/document tables and state columns exist once per schema.
+     *
+     * @return array{regTables: array<int, string>, docTables: array<string, array{stateCols: array<int, string>, statusCol: ?string}>}
+     */
+    private function getDependencyTableSchema(): array
+    {
+        if ($this->dependencySchemaMemo !== null) {
+            return $this->dependencySchemaMemo;
+        }
+
+        $resolver = function (): array {
+            $regTables = [];
+            foreach (['company_gst_registrations', 'supplier_gst_registrations', 'customer_gst_registrations'] as $regTable) {
+                if (Schema::hasTable($regTable) && Schema::hasColumn($regTable, 'state_id')) {
+                    $regTables[] = $regTable;
+                }
+            }
+
+            $docTables = [];
+            foreach (['purchase_orders', 'purchase_invoices', 'sales_orders', 'sales_invoices'] as $docTable) {
+                if (!Schema::hasTable($docTable)) {
+                    continue;
+                }
+                $stateCols = array_values(array_filter(
+                    ['place_of_supply_state_id', 'company_state_id', 'party_state_id'],
+                    fn ($col) => Schema::hasColumn($docTable, $col)
+                ));
+                if (empty($stateCols)) {
+                    continue;
+                }
+                $statusCol = null;
+                if (Schema::hasColumn($docTable, 'status')) {
+                    $statusCol = 'status';
+                } elseif (Schema::hasColumn($docTable, 'payment_status')) {
+                    $statusCol = 'payment_status';
+                }
+                $docTables[$docTable] = [
+                    'stateCols' => $stateCols,
+                    'statusCol' => $statusCol,
+                ];
+            }
+
+            return [
+                'regTables' => $regTables,
+                'docTables' => $docTables,
+            ];
+        };
+
+        if (!app()->runningUnitTests()) {
+            $cacheKey = 'sattva_state_dep_schema:' . md5(DB::getDriverName() . '|' . (string) DB::getDatabaseName());
+            return $this->dependencySchemaMemo = Cache::remember($cacheKey, 600, $resolver);
+        }
+
+        return $this->dependencySchemaMemo = $resolver();
     }
 }

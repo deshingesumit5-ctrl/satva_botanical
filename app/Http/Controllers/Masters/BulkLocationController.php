@@ -60,14 +60,19 @@ class BulkLocationController extends Controller
         $dir = $request->input('dir') === 'asc' ? 'asc' : 'desc';
 
         $logs = $query->orderBy($sort, $dir)->paginate(15)->withQueryString();
-        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
-        $versions = LocationGenerationLog::distinct()
-            ->pluck('configuration_version')
-            ->merge(WarehouseLocationStructure::distinct()->pluck('version_number'))
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $warehouses = $isFragment
+            ? collect()
+            : Warehouse::where('status', 'Active')->orderBy('name')->get();
+        $versions = $isFragment
+            ? collect()
+            : LocationGenerationLog::distinct()
+                ->pluck('configuration_version')
+                ->merge(WarehouseLocationStructure::distinct()->pluck('version_number'))
+                ->filter()
+                ->unique()
+                ->sort()
+                ->values();
 
         return view('masters.bulk-locations.index', compact('logs', 'warehouses', 'versions', 'selectedWarehouseIds'));
     }

@@ -47,8 +47,9 @@ class EmployeeController extends Controller
 
         $perPage = (int) $request->input('per_page', 15);
         $employees = $query->latest()->paginate($perPage)->withQueryString();
-        $departments = Department::where('status', 'Active')->orderBy('name')->get();
-        $plants = Plant::where('status', 'Active')->orderBy('name')->get();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $departments = $isFragment ? collect() : Department::where('status', 'Active')->orderBy('name')->get();
+        $plants = $isFragment ? collect() : Plant::where('status', 'Active')->orderBy('name')->get();
 
         return view('masters.employees.index', compact('employees', 'departments', 'plants'));
     }

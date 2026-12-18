@@ -135,7 +135,7 @@
                             <label class="form-label">Plant Facility</label>
                             <select name="plant_id" class="form-select">
                                 <option value="">Select Plant</option>
-                                @foreach(\App\Models\Plant::where('status', 'Active')->get() as $p)
+                                @foreach($plants as $p)
                                     <option value="{{ $p->id }}">{{ $p->name }}</option>
                                 @endforeach
                             </select>

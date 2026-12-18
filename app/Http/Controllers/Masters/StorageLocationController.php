@@ -44,103 +44,126 @@ class StorageLocationController extends Controller
 
     public function index(Request $request)
     {
-        $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
-        $totalWarehouses = Warehouse::count();
-        $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
         $selectedWarehouseIds = Warehouse::resolveSelectedFilterIds($request);
         $selectedWarehouseId = count($selectedWarehouseIds) === 1 ? $selectedWarehouseIds[0] : null;
-
-        $baseQuery = StorageLocation::query()
-            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds));
-
-        // Dynamic dashboard stats without loading all rows into memory
-        $totalLocations = (clone $baseQuery)->count();
-        $activeLocations = (clone $baseQuery)->where('storage_locations.status', 'Active')->count();
-        $inactiveLocations = (clone $baseQuery)->where('storage_locations.status', 'Inactive')->count();
-        $nonInventoryCount = (clone $baseQuery)->where('storage_locations.is_inventory_storage', false)->count();
-        $eligibleLocations = (clone $baseQuery)->where('storage_locations.status', 'Active')->where('storage_locations.is_inventory_storage', true)->count();
-
         $stockExpr = $this->activeStockExpr();
 
-        $occupiedLocationIdsQuery = StockLot::query()
-            ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
-            ->whereNotNull('stock_lots.storage_location_id')
-            ->where(function ($q) {
-                $q->whereNull('stock_lots.material_id')
-                  ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
-            })
-            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('stock_lots.warehouse_id', $selectedWarehouseIds))
-            ->groupBy('stock_lots.storage_location_id')
-            ->havingRaw("{$stockExpr} > 0")
-            ->select('stock_lots.storage_location_id');
+        $warehouses = collect();
+        $locationTypes = collect();
+        $totalWarehouses = 0;
+        $totalLocations = 0;
+        $activeLocations = 0;
+        $inactiveLocations = 0;
+        $nonInventoryCount = 0;
+        $eligibleLocations = 0;
+        $occupiedCount = 0;
+        $emptyEligibleCount = 0;
+        $partiallyOccupiedCount = 0;
+        $fullCount = 0;
+        $pendingDependenciesCount = 0;
+        $typeBreakdown = collect();
 
-        $occupiedCount = (clone $baseQuery)
-            ->where('storage_locations.status', 'Active')
-            ->where('storage_locations.is_inventory_storage', true)
-            ->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
-            ->count();
-        $emptyEligibleCount = max(0, $eligibleLocations - $occupiedCount);
+        if (!$isFragment) {
+            $warehouses = Warehouse::where('status', 'Active')->orderBy('name')->get();
+            $totalWarehouses = Warehouse::count();
+            $locationTypes = LocationType::where('status', 'Active')->orderBy('hierarchy_sequence')->orderBy('name')->get();
 
-        $stockTotalsSub = $this->nonDraftStockTotalsQuery($selectedWarehouseIds);
+            $baseQuery = StorageLocation::query()
+                ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds));
 
-        $partiallyOccupiedCount = (clone $baseQuery)
-            ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
-            ->where('storage_locations.status', 'Active')
-            ->where('storage_locations.is_inventory_storage', true)
-            ->whereNotNull('storage_locations.capacity')
-            ->where('storage_locations.capacity', '>', 0)
-            ->where('st.total_qty', '>', 0)
-            ->whereColumn('st.total_qty', '<', 'storage_locations.capacity')
-            ->count();
+            // Single aggregate pass for the 5 status/inventory summary counts
+            $summaryAgg = (clone $baseQuery)->selectRaw("
+                COUNT(*) AS total_locations,
+                SUM(CASE WHEN storage_locations.status = 'Active' THEN 1 ELSE 0 END) AS active_locations,
+                SUM(CASE WHEN storage_locations.status = 'Inactive' THEN 1 ELSE 0 END) AS inactive_locations,
+                SUM(CASE WHEN storage_locations.is_inventory_storage = 0 THEN 1 ELSE 0 END) AS non_inventory_count,
+                SUM(CASE WHEN storage_locations.status = 'Active' AND storage_locations.is_inventory_storage = 1 THEN 1 ELSE 0 END) AS eligible_locations
+            ")->first();
 
-        $fullCount = (clone $baseQuery)
-            ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
-            ->where('storage_locations.status', 'Active')
-            ->where('storage_locations.is_inventory_storage', true)
-            ->whereNotNull('storage_locations.capacity')
-            ->where('storage_locations.capacity', '>', 0)
-            ->whereColumn('st.total_qty', '>=', 'storage_locations.capacity')
-            ->count();
+            $totalLocations = (int) ($summaryAgg->total_locations ?? 0);
+            $activeLocations = (int) ($summaryAgg->active_locations ?? 0);
+            $inactiveLocations = (int) ($summaryAgg->inactive_locations ?? 0);
+            $nonInventoryCount = (int) ($summaryAgg->non_inventory_count ?? 0);
+            $eligibleLocations = (int) ($summaryAgg->eligible_locations ?? 0);
 
-        $pendingDependenciesCount = (clone $baseQuery)
-            ->where('storage_locations.status', 'Active')
-            ->where(function ($q) use ($occupiedLocationIdsQuery) {
-                $q->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
-                    ->orWhereExists(function ($sub) {
-                        $sub->selectRaw('1')
-                            ->from('storage_locations as sl_child')
-                            ->whereColumn('sl_child.parent_location_id', 'storage_locations.id')
-                            ->where('sl_child.status', 'Active')
-                            ->whereNull('sl_child.deleted_at');
-                    })
-                    ->orWhereExists(function ($sub) {
-                        $sub->selectRaw('1')
-                            ->from('inventory_reservations as ir')
-                            ->whereColumn('ir.storage_location_id', 'storage_locations.id')
-                            ->whereIn('ir.status', ['Active', 'Partially Consumed'])
-                            ->whereRaw('(ir.reserved_quantity - ir.consumed_quantity - ir.released_quantity) > 0');
-                    })
-                    ->orWhereExists(function ($sub) {
-                        $sub->selectRaw('1')
-                            ->from('stock_transfers as stf')
-                            ->where(function ($w) {
-                                $w->whereColumn('stf.from_storage_location_id', 'storage_locations.id')
-                                  ->orWhereColumn('stf.to_storage_location_id', 'storage_locations.id');
-                            })
-                            ->whereNotIn('stf.status', ['Posted', 'Completed', 'Cancelled']);
-                    });
-            })
-            ->count();
+            $occupiedLocationIdsQuery = StockLot::query()
+                ->leftJoin('materials', 'materials.id', '=', 'stock_lots.material_id')
+                ->whereNotNull('stock_lots.storage_location_id')
+                ->where(function ($q) {
+                    $q->whereNull('stock_lots.material_id')
+                      ->orWhereRaw("COALESCE(materials.material_status, 'Finalized') != 'Draft'");
+                })
+                ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('stock_lots.warehouse_id', $selectedWarehouseIds))
+                ->groupBy('stock_lots.storage_location_id')
+                ->havingRaw("{$stockExpr} > 0")
+                ->select('stock_lots.storage_location_id');
 
-        // Dynamic counts grouped by LocationType (zero hardcoding)
-        $typeBreakdown = StorageLocation::query()
-            ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds))
-            ->whereNotNull('storage_locations.location_type_id')
-            ->join('location_types', 'location_types.id', '=', 'storage_locations.location_type_id')
-            ->groupBy('location_types.id', 'location_types.name', 'location_types.code')
-            ->selectRaw('location_types.id, location_types.name, location_types.code, COUNT(storage_locations.id) as total')
-            ->orderBy('location_types.name')
-            ->get();
+            $occupiedCount = (clone $baseQuery)
+                ->where('storage_locations.status', 'Active')
+                ->where('storage_locations.is_inventory_storage', true)
+                ->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
+                ->count();
+            $emptyEligibleCount = max(0, $eligibleLocations - $occupiedCount);
+
+            $stockTotalsSub = $this->nonDraftStockTotalsQuery($selectedWarehouseIds);
+
+            $fillAgg = (clone $baseQuery)
+                ->joinSub($stockTotalsSub, 'st', fn ($j) => $j->on('st.storage_location_id', '=', 'storage_locations.id'))
+                ->where('storage_locations.status', 'Active')
+                ->where('storage_locations.is_inventory_storage', true)
+                ->whereNotNull('storage_locations.capacity')
+                ->where('storage_locations.capacity', '>', 0)
+                ->where('st.total_qty', '>', 0)
+                ->selectRaw("
+                    SUM(CASE WHEN st.total_qty < storage_locations.capacity THEN 1 ELSE 0 END) AS partially_occupied_count,
+                    SUM(CASE WHEN st.total_qty >= storage_locations.capacity THEN 1 ELSE 0 END) AS full_count
+                ")
+                ->first();
+
+            $partiallyOccupiedCount = (int) ($fillAgg->partially_occupied_count ?? 0);
+            $fullCount = (int) ($fillAgg->full_count ?? 0);
+
+            $pendingDependenciesCount = (clone $baseQuery)
+                ->where('storage_locations.status', 'Active')
+                ->where(function ($q) use ($occupiedLocationIdsQuery) {
+                    $q->whereIn('storage_locations.id', $occupiedLocationIdsQuery)
+                        ->orWhereExists(function ($sub) {
+                            $sub->selectRaw('1')
+                                ->from('storage_locations as sl_child')
+                                ->whereColumn('sl_child.parent_location_id', 'storage_locations.id')
+                                ->where('sl_child.status', 'Active')
+                                ->whereNull('sl_child.deleted_at');
+                        })
+                        ->orWhereExists(function ($sub) {
+                            $sub->selectRaw('1')
+                                ->from('inventory_reservations as ir')
+                                ->whereColumn('ir.storage_location_id', 'storage_locations.id')
+                                ->whereIn('ir.status', ['Active', 'Partially Consumed'])
+                                ->whereRaw('(ir.reserved_quantity - ir.consumed_quantity - ir.released_quantity) > 0');
+                        })
+                        ->orWhereExists(function ($sub) {
+                            $sub->selectRaw('1')
+                                ->from('stock_transfers as stf')
+                                ->where(function ($w) {
+                                    $w->whereColumn('stf.from_storage_location_id', 'storage_locations.id')
+                                      ->orWhereColumn('stf.to_storage_location_id', 'storage_locations.id');
+                                })
+                                ->whereNotIn('stf.status', ['Posted', 'Completed', 'Cancelled']);
+                        });
+                })
+                ->count();
+
+            // Dynamic counts grouped by LocationType (zero hardcoding)
+            $typeBreakdown = StorageLocation::query()
+                ->when(!empty($selectedWarehouseIds), fn ($q) => $q->whereIn('storage_locations.warehouse_id', $selectedWarehouseIds))
+                ->whereNotNull('storage_locations.location_type_id')
+                ->join('location_types', 'location_types.id', '=', 'storage_locations.location_type_id')
+                ->groupBy('location_types.id', 'location_types.name', 'location_types.code')
+                ->selectRaw('location_types.id, location_types.name, location_types.code, COUNT(storage_locations.id) as total')
+                ->orderBy('location_types.name')
+                ->get();
+        }
 
         // Filtered List View query
         $listQuery = StorageLocation::with(['warehouse', 'locationType', 'parent', 'capacityUom', 'createdByUser'])

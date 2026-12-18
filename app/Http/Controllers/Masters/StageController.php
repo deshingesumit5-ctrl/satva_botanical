@@ -36,8 +36,9 @@ class StageController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $stages = $query->latest()->paginate($perPage)->withQueryString();
-        $equipments = Equipment::where('status', 'Active')->get();
-        $parameters = Parameter::where('status', 'Active')->orderBy('name')->get();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $equipments = $isFragment ? collect() : Equipment::where('status', 'Active')->get();
+        $parameters = $isFragment ? collect() : Parameter::where('status', 'Active')->orderBy('name')->get();
 
         return view('masters.stages.index', compact('stages', 'equipments', 'parameters'));
     }

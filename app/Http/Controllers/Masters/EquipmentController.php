@@ -44,9 +44,10 @@ class EquipmentController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $equipments = $query->latest()->paginate($perPage)->withQueryString();
-        $uoms = Uom::where('status', 'Active')->get();
-        $plants = Plant::where('status', 'Active')->get();
-        $departments = Department::where('status', 'Active')->get();
+        $isFragment = $request->header('X-Sattva-Master-Fragment') === '1';
+        $uoms = $isFragment ? collect() : Uom::where('status', 'Active')->get();
+        $plants = $isFragment ? collect() : Plant::where('status', 'Active')->get();
+        $departments = $isFragment ? collect() : Department::where('status', 'Active')->get();
 
         return view('masters.equipments.index', compact('equipments', 'uoms', 'plants', 'departments'));
     }

@@ -55,7 +55,9 @@ class ProductController extends Controller
 
         $perPage = (int) $request->input('per_page', 10);
         $products = $query->latest()->paginate($perPage)->withQueryString();
-        $categories = ProductCategory::where('status', 'Active')->get();
+        $categories = $request->header('X-Sattva-Master-Fragment') === '1'
+            ? collect()
+            : ProductCategory::where('status', 'Active')->get();
 
         return view('masters.products.index', compact('products', 'categories'));
     }
@@ -411,15 +413,20 @@ class ProductController extends Controller
      */
     protected function buildWarehouseLocationsMap($warehouses): array
     {
+        $whIds = $warehouses->pluck('id')->filter()->values()->all();
         $hasInvCol = Schema::hasColumn('storage_locations', 'is_inventory_storage');
-        $map = [];
-
-        foreach ($warehouses as $wh) {
-            $locs = StorageLocation::where('warehouse_id', $wh->id)
+        $grouped = empty($whIds)
+            ? collect()
+            : StorageLocation::whereIn('warehouse_id', $whIds)
                 ->where('status', 'Active')
                 ->when($hasInvCol, fn ($q) => $q->where('is_inventory_storage', true))
                 ->orderBy('location_code')
-                ->get(['id', 'location_code', 'name'])
+                ->get(['id', 'warehouse_id', 'location_code', 'name'])
+                ->groupBy('warehouse_id');
+
+        $map = [];
+        foreach ($warehouses as $wh) {
+            $locs = ($grouped->get($wh->id) ?? collect())
                 ->map(fn ($l) => [
                     'id'    => $l->id,
                     'code'  => $l->location_code,
