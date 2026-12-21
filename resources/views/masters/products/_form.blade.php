@@ -1,9 +1,5 @@
 @php
     $isEdit = isset($product) && $product->exists;
-    $materialTypes = \App\Models\Product::materialTypes();
-    $currentMaterialType = old('product_type', $isEdit ? $product->product_type : '');
-    $showLegacyType = $currentMaterialType && !in_array($currentMaterialType, $materialTypes, true);
-
     $currentStatus = old('status', $isEdit ? $product->status : 'Active');
 
     $gstOptions = ['0', '5', '12', '18', '28'];
@@ -51,9 +47,6 @@
     $moqDefault = $isEdit
         ? (rtrim(rtrim(number_format((float) ($product->moq ?? 0), 4, '.', ''), '0'), '.') ?: '0')
         : '0';
-    $minStockDefault = $isEdit
-        ? (rtrim(rtrim(number_format((float) ($product->min_stock ?? 0), 4, '.', ''), '0'), '.') ?: '0')
-        : '0';
 
     $oldOpeningRows = old('opening_stock_rows');
     $hasOldOpeningRows = is_array($oldOpeningRows) && count($oldOpeningRows) > 0;
@@ -61,7 +54,6 @@
     $openingRows = is_array($oldOpeningRows) ? array_values($oldOpeningRows) : [];
 
     $whMapData = $warehouseLocationsMap ?? [];
-    $matTypeWhMapData = $materialTypeWarehouseMap ?? [];
     $qcStatusOptions = \App\Models\Product::OPENING_QC_STATUSES;
     $shelfLifeUnits = \App\Models\Product::SHELF_LIFE_UNITS;
 @endphp
@@ -104,18 +96,11 @@
                         </div>
 
                         <div class="col-md-6 col-12">
-                            <label class="form-label required">Material Type</label>
-                            <select name="product_type" id="productMaterialType"
-                                class="form-select @error('product_type') is-invalid @enderror" required>
-                                <option value="">-- Select Type --</option>
-                                @if($showLegacyType)
-                                    <option value="{{ $currentMaterialType }}" selected>{{ $currentMaterialType }}</option>
-                                @endif
-                                @foreach($materialTypes as $mType)
-                                    <option value="{{ $mType }}" {{ $currentMaterialType === $mType ? 'selected' : '' }}>{{ $mType }}</option>
-                                @endforeach
-                            </select>
-                            @error('product_type')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <label class="form-label">Description</label>
+                            <textarea name="description"
+                                class="form-control @error('description') is-invalid @enderror"
+                                rows="2" placeholder="Enter description">{{ old('description', $isEdit ? $product->description : '') }}</textarea>
+                            @error('description')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
 
                         <div class="col-md-6 col-12">
@@ -129,14 +114,6 @@
                                 </select>
                             </div>
                             @error('status')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                        </div>
-
-                        <div class="col-12">
-                            <label class="form-label">Description</label>
-                            <textarea name="description"
-                                class="form-control @error('description') is-invalid @enderror"
-                                rows="2" placeholder="Enter description">{{ old('description', $isEdit ? $product->description : '') }}</textarea>
-                            @error('description')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                     </div>
                 </div>
@@ -213,17 +190,6 @@
                                 <span class="input-group-text pm-uom-suffix">{{ $uomCodeLabel }}</span>
                             </div>
                             @error('moq')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                        </div>
-
-                        <div class="col-md-6 col-12">
-                            <label class="form-label required">Minimum Order Alert Quantity</label>
-                            <div class="input-group pm-unit-group">
-                                <input type="number" step="0.0001" min="0" name="min_stock" id="productMinStockInput"
-                                    class="form-control @error('min_stock') is-invalid @enderror"
-                                    value="{{ old('min_stock', $minStockDefault) }}" required placeholder="0">
-                                <span class="input-group-text pm-uom-suffix">{{ $uomCodeLabel }}</span>
-                            </div>
-                            @error('min_stock')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
                         </div>
                     </div>
                 </div>
@@ -549,7 +515,7 @@
                 </div>
                 <div class="pm-card-body">
                     <div class="row g-3">
-                        <div class="col-md-4 col-12">
+                        <div class="col-md-6 col-12">
                             <label class="form-label required d-block">Saleable</label>
                             <input type="hidden" name="is_saleable" value="0">
                             <div class="form-check form-switch pm-switch-wrap pt-1">
@@ -562,19 +528,7 @@
                             </div>
                         </div>
 
-                        <div class="col-md-4 col-12">
-                            <label class="form-label required">Purchase Price</label>
-                            <div class="input-group pm-unit-group">
-                                <span class="input-group-text">₹</span>
-                                <input type="number" step="0.01" min="0" name="purchase_price"
-                                    class="form-control @error('purchase_price') is-invalid @enderror"
-                                    value="{{ old('purchase_price', $isEdit ? number_format((float) ($product->purchase_price ?? 0), 2, '.', '') : '') }}"
-                                    required placeholder="0.00">
-                            </div>
-                            @error('purchase_price')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-                        </div>
-
-                        <div class="col-md-4 col-12">
+                        <div class="col-md-6 col-12">
                             <label class="form-label required">Selling Price</label>
                             <div class="input-group pm-unit-group">
                                 <span class="input-group-text">₹</span>
@@ -889,7 +843,6 @@
 
     const isEditMode = root.dataset.isEdit === '1';
     const whMap = @json($whMapData);
-    const matTypeWhMap = @json($matTypeWhMapData);
 
     // Initialize tooltips inside modal/page
     if (window.bootstrap && window.bootstrap.Tooltip) {
@@ -898,7 +851,6 @@
         });
     }
 
-    const materialTypeSel = root.querySelector('#productMaterialType');
     const statusSel = root.querySelector('#productStatusSelect');
     const statusDot = root.querySelector('#productStatusDot');
     const baseUomSel = root.querySelector('#productBaseUomSelect');
@@ -1122,10 +1074,6 @@
     function resolvePreferredWarehouseId() {
         if (defaultWhSel && defaultWhSel.value) {
             return String(defaultWhSel.value);
-        }
-        const mType = materialTypeSel ? materialTypeSel.value : '';
-        if (mType && matTypeWhMap[mType]) {
-            return String(matTypeWhMap[mType]);
         }
         if (defaultWhSel) {
             const firstOpt = Array.from(defaultWhSel.options).find(o => o.value !== '');
@@ -1363,23 +1311,6 @@
     if (baseUomSel) {
         baseUomSel.addEventListener('change', syncUomSuffixesAndStep);
     }
-    if (materialTypeSel && !isEditMode) {
-        materialTypeSel.addEventListener('change', function () {
-            const mappedWh = matTypeWhMap[materialTypeSel.value] || '';
-            if (defaultWhSel && defaultWhSel.dataset.userEdited !== '1') {
-                defaultWhSel.value = mappedWh ? String(mappedWh) : '';
-                if (openingTbody) {
-                    openingTbody.querySelectorAll('.pm-lot-row').forEach(function (row) {
-                        const whSel = row.querySelector('.pm-lot-wh');
-                        if (whSel && whSel.dataset.userEdited !== '1') {
-                            whSel.value = mappedWh ? String(mappedWh) : '';
-                            syncRowLocations(row);
-                        }
-                    });
-                }
-            }
-        });
-    }
     if (defaultWhSel) {
         defaultWhSel.addEventListener('change', function (e) {
             if (e.isTrusted) {
@@ -1471,13 +1402,5 @@
     syncShelfLifeFields();
     syncUomSuffixesAndStep();
     syncOpeningStockVisibility();
-
-    // Auto-suggest Default Warehouse on Create when Material Type is already selected and Default Warehouse is blank
-    if (!isEditMode && materialTypeSel && materialTypeSel.value && defaultWhSel && !defaultWhSel.value) {
-        const mapped = matTypeWhMap[materialTypeSel.value] || '';
-        if (mapped) {
-            defaultWhSel.value = String(mapped);
-        }
-    }
 })();
 </script>

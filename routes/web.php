@@ -207,6 +207,7 @@ Route::middleware(['auth', 'permission'])->group(function () {
         Route::post('suppliers/{supplier}/reject', [SupplierController::class, 'reject'])->name('suppliers.reject');
         Route::post('suppliers/{supplier}/block', [SupplierController::class, 'block'])->name('suppliers.block');
         Route::post('suppliers/{supplier}/bank-details/{bankDetail}/verify', [SupplierController::class, 'verifyBank'])->name('suppliers.verify-bank');
+        Route::post('suppliers/{supplier}/gst-registrations/{gstRegistration}/verify', [SupplierController::class, 'verifyGst'])->name('suppliers.verify-gst');
         Route::post('suppliers/{supplier}/documents', [SupplierController::class, 'uploadDocument'])->name('suppliers.documents.upload');
         Route::get('suppliers/{supplier}/documents/{document}/download', [SupplierController::class, 'downloadDocument'])->name('suppliers.documents.download');
 

@@ -167,8 +167,8 @@
                                 <th>Registered Address</th>
                                 <th>Effective Period</th>
                                 <th>Verification</th>
-                                <th>Status</th>
                                 <th>Default</th>
+                                <th class="text-end">Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -179,9 +179,20 @@
                                     <td>{{ $reg->state?->display_label ?? '-' }}</td>
                                     <td class="small">{{ $reg->registration_address ?: '-' }} {{ $reg->gst_pincode ? '(' . $reg->gst_pincode . ')' : '' }}</td>
                                     <td class="small">{{ $reg->effective_from?->format('d-m-Y') ?? ($reg->effective_date?->format('d-m-Y') ?? '-') }} @if($reg->effective_to) → {{ $reg->effective_to->format('d-m-Y') }} @endif</td>
-                                    <td><span class="badge bg-light text-dark border">{{ $reg->verification_status ?? 'Pending' }}</span></td>
-                                    <td><span class="badge-status badge-status-{{ strtolower($reg->status) }}">{{ $reg->gst_status ?? $reg->status }}</span></td>
+                                    <td>
+                                        <span class="badge {{ ($reg->verification_status ?? 'Pending') === 'Verified' ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis' }}">
+                                            {{ $reg->verification_status ?? 'Pending' }}
+                                        </span>
+                                    </td>
                                     <td>{!! $reg->is_default ? '<span class="badge bg-success">Default</span>' : '-' !!}</td>
+                                    <td class="text-end">
+                                        @if(($reg->verification_status ?? 'Pending') !== 'Verified' && auth()->user()?->hasPermission('masters.suppliers.edit'))
+                                            <form action="{{ route('masters.suppliers.verify-gst', [$supplier, $reg]) }}" method="POST" class="d-inline">
+                                                @csrf
+                                                <button type="submit" class="btn btn-sm btn-outline-success">Verify</button>
+                                            </form>
+                                        @endif
+                                    </td>
                                 </tr>
                             @empty
                                 <tr><td colspan="8" class="text-center py-3 text-muted">No GST registrations recorded.</td></tr>

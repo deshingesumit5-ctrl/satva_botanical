@@ -524,4 +524,33 @@ class StorageLocationManagementSpecTest extends TestCase
         $b006 = StorageLocation::where('warehouse_id', $wh->id)->where('location_code', $wh->code . '-R001-F01-B006')->firstOrFail();
         $this->assertEquals(4, $b006->children()->count());
     }
+
+    public function test_index_uses_sql_standard_boolean_literals_and_preserves_children_count_on_joined_sorts(): void
+    {
+        \Illuminate\Support\Facades\DB::enableQueryLog();
+        \Illuminate\Support\Facades\DB::flushQueryLog();
+
+        $res = $this->actingAs($this->admin)->get(route('masters.locations.index'));
+        $res->assertStatus(200);
+
+        $queries = collect(\Illuminate\Support\Facades\DB::getQueryLog())->pluck('query')->implode("\n");
+        \Illuminate\Support\Facades\DB::disableQueryLog();
+
+        $this->assertStringNotContainsString('is_inventory_storage = 0', $queries);
+        $this->assertStringNotContainsString('is_inventory_storage = 1', $queries);
+        $this->assertStringContainsString('is_inventory_storage = FALSE', $queries);
+        $this->assertStringContainsString('is_inventory_storage = TRUE', $queries);
+
+        foreach (['warehouse_code', 'warehouse_name', 'location_type'] as $sortCol) {
+            $sortRes = $this->actingAs($this->admin)->get(route('masters.locations.index', [
+                'sort' => $sortCol,
+                'dir'  => 'asc',
+            ]));
+            $sortRes->assertStatus(200);
+            $paginator = $sortRes->viewData('locations');
+            if ($paginator->count() > 0) {
+                $this->assertNotNull($paginator->first()->children_count);
+            }
+        }
+    }
 }

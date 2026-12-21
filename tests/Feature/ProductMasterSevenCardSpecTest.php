@@ -52,7 +52,13 @@ class ProductMasterSevenCardSpecTest extends TestCase
             ->assertSee('data-save-and-new-btn="1"', false)
             ->assertSee('data-keep-select="1"', false)
             ->assertSee('data-keep-status-select="1"', false)
-            ->assertSee('(keep blank, it autogenerates)');
+            ->assertSee('(keep blank, it autogenerates)')
+            ->assertDontSee('Material Type')
+            ->assertDontSee('name="product_type"', false)
+            ->assertDontSee('Minimum Order Alert Quantity')
+            ->assertDontSee('name="min_stock"', false)
+            ->assertDontSee('Purchase Price')
+            ->assertDontSee('name="purchase_price"', false);
 
         // Verify X-Sattva-Modal AJAX fragment also renders the 7-card form and Save & New button cleanly
         $modalRes = $this->withHeaders(['X-Sattva-Modal' => '1'])->get(route('masters.products.create'));
@@ -414,8 +420,10 @@ class ProductMasterSevenCardSpecTest extends TestCase
         $editRes->assertStatus(200)
             ->assertSee('Use Stock Adjustment to change stock.')
             ->assertSee($lot->lot_number)
-            ->assertSee('Legacy Custom Type')
             ->assertSee('LEGACY-RACK-77')
+            ->assertDontSee('name="product_type"', false)
+            ->assertDontSee('name="min_stock"', false)
+            ->assertDontSee('name="purchase_price"', false)
             ->assertDontSee('name="opening_stock_available"', false)
             ->assertDontSee('name="opening_stock_rows', false);
 
@@ -464,5 +472,59 @@ class ProductMasterSevenCardSpecTest extends TestCase
         $this->assertEquals('Days', $product->shelf_life_unit);
         $this->assertEquals(90, $product->shelfLifeDays());
         $this->assertEquals('Updated remark', $product->remarks);
+    }
+
+    public function test_create_and_update_without_removed_fields_and_hidden_on_show_and_index(): void
+    {
+        $category = ProductCategory::where('status', 'Active')->firstOrFail();
+        $uom = Uom::where('status', 'Active')->where('is_stock_unit', true)->firstOrFail();
+        $name = 'Minimal UI Product ' . uniqid();
+
+        $storeRes = $this->postJson(route('masters.products.store'), [
+            'name'                => $name,
+            'product_category_id' => $category->id,
+            'base_uom_id'         => $uom->id,
+            'selling_price'       => '399.00',
+            'gst_applicable'      => '1',
+            'gst_rate'            => '18',
+            'rack_number'         => 'R-01',
+            'status'              => 'Active',
+        ]);
+        $storeRes->assertStatus(200)->assertJson(['success' => true]);
+
+        $product = Product::where('name', $name)->firstOrFail();
+        $this->assertSame('Finished Goods', $product->product_type);
+        $this->assertEquals('0.0000', $product->min_stock);
+        $this->assertEquals('0.00', $product->purchase_price);
+
+        $this->get(route('masters.products.index'))
+            ->assertStatus(200)
+            ->assertSee($name)
+            ->assertDontSee('<th>Material Type</th>', false)
+            ->assertDontSee('Purchase / Selling')
+            ->assertDontSee('Buy: ₹');
+
+        $this->get(route('masters.products.show', $product))
+            ->assertStatus(200)
+            ->assertSee($name)
+            ->assertSee('399.00')
+            ->assertDontSee('Material Type')
+            ->assertDontSee('Purchase Price')
+            ->assertDontSee('Min Order Alert Qty');
+
+        $this->putJson(route('masters.products.update', $product), [
+            'name'                => $name . ' Updated',
+            'product_category_id' => $category->id,
+            'base_uom_id'         => $uom->id,
+            'selling_price'       => '449.00',
+            'gst_applicable'      => '1',
+            'gst_rate'            => '12',
+            'rack_number'         => 'R-02',
+            'status'              => 'Active',
+        ])->assertStatus(200)->assertJson(['success' => true]);
+
+        $product->refresh();
+        $this->assertSame($name . ' Updated', $product->name);
+        $this->assertEquals('449.00', $product->selling_price);
     }
 }

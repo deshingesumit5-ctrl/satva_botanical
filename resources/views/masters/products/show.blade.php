@@ -13,8 +13,7 @@
                     <h2 class="page-title mb-0">{{ $product->name }}</h2>
                     <span class="badge-status badge-status-{{ strtolower($product->status) }}">{{ $product->status }}</span>
                 </div>
-                <p class="page-subtitle">SKU: {{ $product->product_code }} | Material Type:
-                    {{ $product->product_type ?? '-' }} | Category: {{ $product->category->name ?? 'None' }}</p>
+                <p class="page-subtitle">SKU: {{ $product->product_code }} | Category: {{ $product->category->name ?? 'None' }}</p>
             </div>
             <div class="d-flex gap-2">
                 <a href="{{ route('masters.products.edit', $product) }}" class="btn btn-primary-sattva"><i
@@ -32,9 +31,6 @@
                     </div>
                     <div class="card-sattva-body p-4">
                         <div class="row g-3">
-                            <div class="col-md-4"><label class="text-muted small">Material Type</label>
-                                <div class="fw-semibold">{{ $product->product_type ?? '-' }}</div>
-                            </div>
                             <div class="col-md-4"><label class="text-muted small">Category</label>
                                 <div class="fw-semibold">{{ $product->category->name ?? '-' }}</div>
                             </div>
@@ -51,10 +47,6 @@
                             <div class="col-md-4"><label class="text-muted small">Current Stock</label>
                                 <div class="fw-semibold text-success">{{ number_format((float) ($currentStock ?? 0), $uomPrecision) }}
                                     {{ $uomSymbol }}</div>
-                            </div>
-                            <div class="col-md-4"><label class="text-muted small">Purchase Price</label>
-                                <div class="fw-semibold">₹{{ number_format((float) ($product->purchase_price ?? 0), 2) }}
-                                </div>
                             </div>
                             <div class="col-md-4"><label class="text-muted small">Selling Price</label>
                                 <div class="fw-semibold">₹{{ number_format((float) ($product->selling_price ?? 0), 2) }}
@@ -77,10 +69,6 @@
                             </div>
                             <div class="col-md-4"><label class="text-muted small">Minimum Order Qty (MOQ)</label>
                                 <div class="fw-semibold">{{ rtrim(rtrim(number_format((float) ($product->moq ?? 0), 4, '.', ''), '0'), '.') ?: '0' }}
-                                    {{ $uomSymbol }}</div>
-                            </div>
-                            <div class="col-md-4"><label class="text-muted small">Min Order Alert Qty</label>
-                                <div class="fw-semibold">{{ rtrim(rtrim(number_format((float) ($product->min_stock ?? 0), 4, '.', ''), '0'), '.') ?: '0' }}
                                     {{ $uomSymbol }}</div>
                             </div>
                             <div class="col-md-4"><label class="text-muted small">Default Warehouse</label>

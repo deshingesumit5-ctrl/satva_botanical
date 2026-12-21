@@ -77,8 +77,8 @@ class StorageLocationController extends Controller
                 COUNT(*) AS total_locations,
                 SUM(CASE WHEN storage_locations.status = 'Active' THEN 1 ELSE 0 END) AS active_locations,
                 SUM(CASE WHEN storage_locations.status = 'Inactive' THEN 1 ELSE 0 END) AS inactive_locations,
-                SUM(CASE WHEN storage_locations.is_inventory_storage = 0 THEN 1 ELSE 0 END) AS non_inventory_count,
-                SUM(CASE WHEN storage_locations.status = 'Active' AND storage_locations.is_inventory_storage = 1 THEN 1 ELSE 0 END) AS eligible_locations
+                SUM(CASE WHEN storage_locations.is_inventory_storage = FALSE THEN 1 ELSE 0 END) AS non_inventory_count,
+                SUM(CASE WHEN storage_locations.status = 'Active' AND storage_locations.is_inventory_storage = TRUE THEN 1 ELSE 0 END) AS eligible_locations
             ")->first();
 
             $totalLocations = (int) ($summaryAgg->total_locations ?? 0);
@@ -166,8 +166,7 @@ class StorageLocationController extends Controller
         }
 
         // Filtered List View query
-        $listQuery = StorageLocation::with(['warehouse', 'locationType', 'parent', 'capacityUom', 'createdByUser'])
-            ->withCount('children');
+        $listQuery = StorageLocation::with(['warehouse', 'locationType', 'parent', 'capacityUom', 'createdByUser']);
 
         $this->applyListFilters($listQuery, $request);
 
@@ -194,6 +193,8 @@ class StorageLocationController extends Controller
             $sortField = in_array($rawSort, $directSorts, true) ? $rawSort : 'id';
             $listQuery->orderBy("storage_locations.{$sortField}", $sortDir);
         }
+
+        $listQuery->withCount('children');
 
         $perPage = max(10, min(100, (int) $request->input('per_page', 20)));
         $locations = $listQuery->paginate($perPage)->withQueryString();

@@ -51,11 +51,10 @@
                             <th width="60">#</th>
                             <th>SKU</th>
                             <th>Product Name</th>
-                            <th>Material Type</th>
                             <th>Category</th>
                             <th>Unit</th>
                             <th>HSN No</th>
-                            <th>Purchase / Selling</th>
+                            <th>Selling Price</th>
                             <th>GST</th>
                             <th>Status</th>
                             <th width="140" class="text-end">Actions</th>
@@ -67,13 +66,11 @@
                                 <td>{{ $products->firstItem() + $idx }}</td>
                                 <td class="fw-bold text-success">{{ $prod->product_code }}</td>
                                 <td class="fw-semibold text-dark">{{ $prod->name }}</td>
-                                <td><span class="badge bg-light text-dark border">{{ $prod->product_type ?? '-' }}</span></td>
                                 <td><span class="badge bg-light text-dark border">{{ $prod->category->name ?? '-' }}</span></td>
                                 <td>{{ $prod->baseUom->symbol ?? '-' }}</td>
                                 <td>{{ $prod->hsn_code ?? '-' }}</td>
-                                <td class="small">
-                                    <div>Buy: ₹{{ number_format((float) ($prod->purchase_price ?? 0), 2) }}</div>
-                                    <div class="text-muted">Sell: ₹{{ number_format((float) ($prod->selling_price ?? 0), 2) }}</div>
+                                <td class="small fw-semibold">
+                                    ₹{{ number_format((float) ($prod->selling_price ?? 0), 2) }}
                                 </td>
                                 <td>{{ (int) ($prod->gst_rate ?? 0) }}%</td>
                                 <td>
@@ -93,7 +90,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="11" class="text-center py-4 text-muted">No products found.</td>
+                                <td colspan="10" class="text-center py-4 text-muted">No products found.</td>
                             </tr>
                         @endforelse
                     </tbody>

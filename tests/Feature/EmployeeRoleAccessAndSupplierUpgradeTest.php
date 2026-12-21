@@ -298,8 +298,46 @@ class EmployeeRoleAccessAndSupplierUpgradeTest extends TestCase
         $this->actingAs($this->superAdmin)->post(route('masters.suppliers.approve', $sup))->assertRedirect();
         $this->assertEquals('Active', $sup->fresh()->supplier_status);
 
-        // 5. Consolidated tabbed show view & duplicate warning check work
-        $this->actingAs($this->superAdmin)->get(route('masters.suppliers.show', $sup))->assertOk()->assertSee('Supplier Ledger');
+        // 5. Consolidated tabbed show view, GST verification Action column & duplicate warning check work
+        $gstReg = $sup->gstRegistrations->firstOrFail();
+        $showRes = $this->actingAs($this->superAdmin)->get(route('masters.suppliers.show', $sup));
+        $showRes->assertOk()
+            ->assertSee('Supplier Ledger')
+            ->assertSee(route('masters.suppliers.verify-gst', [$sup, $gstReg]), false);
+
+        // Verify GST Registrations table omits Status column and includes Action column
+        $showHtml = $showRes->getContent();
+        $tabGstStart = strpos($showHtml, 'id="tabGst"');
+        $tabBankStart = strpos($showHtml, 'id="tabBank"');
+        $this->assertNotFalse($tabGstStart);
+        $this->assertNotFalse($tabBankStart);
+        $tabGstHtml = substr($showHtml, $tabGstStart, $tabBankStart - $tabGstStart);
+        $this->assertStringNotContainsString('<th>Status</th>', $tabGstHtml);
+        $this->assertStringContainsString('<th class="text-end">Action</th>', $tabGstHtml);
+        $this->assertStringContainsString('Verify</button>', $tabGstHtml);
+
+        // Verify GST registration via POST (and verify cross-supplier ownership guard)
+        $otherSupplier = Supplier::where('id', '!=', $sup->id)->first();
+        if ($otherSupplier) {
+            $this->actingAs($this->superAdmin)
+                ->post(route('masters.suppliers.verify-gst', [$otherSupplier, $gstReg]))
+                ->assertNotFound();
+        }
+
+        $this->actingAs($this->superAdmin)
+            ->post(route('masters.suppliers.verify-gst', [$sup, $gstReg]))
+            ->assertRedirect();
+
+        $gstReg->refresh();
+        $this->assertSame('Verified', $gstReg->verification_status);
+        $this->assertSame($this->superAdmin->id, $gstReg->verified_by);
+        $this->assertNotNull($gstReg->verified_at);
+
+        // Verified registration no longer shows Verify action button
+        $afterVerifyHtml = $this->actingAs($this->superAdmin)->get(route('masters.suppliers.show', $sup))->assertOk()->getContent();
+        $afterTabGstHtml = substr($afterVerifyHtml, strpos($afterVerifyHtml, 'id="tabGst"'), strpos($afterVerifyHtml, 'id="tabBank"') - strpos($afterVerifyHtml, 'id="tabGst"'));
+        $this->assertStringNotContainsString(route('masters.suppliers.verify-gst', [$sup, $gstReg]), $afterTabGstHtml);
+
         $dupCheck = $this->actingAs($this->superAdmin)->getJson(route('masters.suppliers.check-duplicates', ['pan' => 'AABCA1234F']));
         $dupCheck->assertOk();
         $this->assertNotEmpty($dupCheck->json('warnings'));

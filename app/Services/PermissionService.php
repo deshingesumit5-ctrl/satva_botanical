@@ -321,7 +321,7 @@ class PermissionService
                 if ($routeAction === 'reject') {
                     return ['masters.suppliers.reject', 'masters.suppliers.approve', 'masters.suppliers.edit'];
                 }
-                if (in_array($routeAction, ['block', 'activate', 'deactivate', 'verify-bank'], true)) {
+                if (in_array($routeAction, ['block', 'activate', 'deactivate', 'verify-bank', 'verify-gst'], true)) {
                     return ['masters.suppliers.edit', 'masters.suppliers.activate', 'masters.suppliers.deactivate'];
                 }
                 if (str_contains($routeName, 'suppliers.documents.')) {

@@ -17,6 +17,7 @@ use App\Models\SupplierApprovalHistory;
 use App\Models\SupplierBankDetail;
 use App\Models\SupplierCommercialTerm;
 use App\Models\SupplierDocument;
+use App\Models\SupplierGstRegistration;
 use App\Models\SupplierItem;
 use App\Models\SupplierPayment;
 use App\Models\SystemSetting;
@@ -248,6 +249,7 @@ class SupplierController extends Controller
         $supplier->load([
             'stateMaster',
             'gstRegistrations.state',
+            'gstRegistrations.verifiedByUser',
             'addresses.state',
             'bankDetails.verifiedByUser',
             'commercialTerms',
@@ -602,6 +604,30 @@ class SupplierController extends Controller
         AuditService::log('masters', $supplier->code, 'verify_supplier_bank', null, ['bank_detail_id' => $bankDetail->id], "Verified bank account ending {$bankDetail->account_number_last4}");
 
         return back()->with('success', 'Supplier bank account marked as Verified.');
+    }
+
+    public function verifyGst(Request $request, Supplier $supplier, SupplierGstRegistration $gstRegistration)
+    {
+        if ($gstRegistration->supplier_id !== $supplier->id) {
+            abort(404);
+        }
+        $gstRegistration->update([
+            'verification_status' => 'Verified',
+            'verified_by'         => Auth::id(),
+            'verified_at'         => now(),
+            'updated_by'          => Auth::id(),
+        ]);
+        AuditService::log('masters', $supplier->code, 'verify_supplier_gst', null, ['gst_registration_id' => $gstRegistration->id], "Verified GSTIN {$gstRegistration->gstin}");
+
+        $msg = 'Supplier GST registration marked as Verified.';
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => $msg,
+            ]);
+        }
+
+        return back()->with('success', $msg);
     }
 
     public function uploadDocument(Request $request, Supplier $supplier)

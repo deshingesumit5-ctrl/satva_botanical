@@ -14,6 +14,7 @@ class SupplierGstRegistration extends Model
         'effective_from' => 'date',
         'effective_to'   => 'date',
         'is_default'     => 'boolean',
+        'verified_at'    => 'datetime',
     ];
 
     public function isCurrentlyEffective(?\Carbon\CarbonInterface $onDate = null): bool
@@ -42,5 +43,10 @@ class SupplierGstRegistration extends Model
     public function state()
     {
         return $this->belongsTo(StateMaster::class, 'state_id');
+    }
+
+    public function verifiedByUser()
+    {
+        return $this->belongsTo(User::class, 'verified_by');
     }
 }
