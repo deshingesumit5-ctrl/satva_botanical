@@ -272,7 +272,7 @@
                                                 </td>
                                                 <td>
                                                     <div class="input-group input-group-sm pm-unit-group">
-                                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}" min="0.0001"
+                                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}" min="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}"
                                                             name="opening_stock_rows[{{ $rIdx }}][quantity]"
                                                             data-uom-qty
                                                             class="form-control form-control-sm pm-lot-qty @error("opening_stock_rows.{$rIdx}.quantity") is-invalid @enderror"
@@ -382,7 +382,7 @@
                                 </td>
                                 <td>
                                     <div class="input-group input-group-sm pm-unit-group">
-                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}" min="0.0001"
+                                        <input type="number" step="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}" min="{{ \App\Models\Uom::stepForPrecision($uomPrecision) }}"
                                             name="opening_stock_rows[__IDX__][quantity]" data-uom-qty
                                             class="form-control form-control-sm pm-lot-qty" placeholder="0.00">
                                         <span class="input-group-text pm-uom-suffix">{{ $uomCodeLabel }}</span>
